@@ -180,7 +180,7 @@ async function open(
 }
 async function message(value: ParticleAppMessage): Promise<ParticleHostMessage> {
   const count = host.posted.length;
-  host.message!(value);
+  await host.message!(value);
   await vi.waitFor(() => expect(host.posted.length).toBeGreaterThan(count));
   return host.posted.at(-1)!;
 }

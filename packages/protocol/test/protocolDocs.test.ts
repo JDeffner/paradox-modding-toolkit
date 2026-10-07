@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as fs from "fs";
 import * as path from "path";
 import * as protocol from "../src/protocol";
+import * as meshProtocol from "../src/meshPreview";
 
 /**
  * docs/PROTOCOL.md is the contract external clients code against, so it is
@@ -16,7 +17,7 @@ const WIRE_PREFIX = "paradox/";
 
 function declaredMethods(): string[] {
   const out = new Set<string>();
-  for (const value of Object.values(protocol)) {
+  for (const value of [...Object.values(protocol), ...Object.values(meshProtocol)]) {
     if (typeof value === "string" && value.startsWith(WIRE_PREFIX)) out.add(value);
   }
   return [...out].sort();

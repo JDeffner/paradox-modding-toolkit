@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -61,7 +61,7 @@ describe("optional bank sample decoding", () => {
     const result = await decodeBankSample({ ...options(), expectedHash });
     expect(await readFile(result)).toEqual(wavFixture());
     expect(spawn).toHaveBeenCalledWith(
-      process.execPath,
+      await realpath(process.execPath),
       ["-p", "-i", "-s", "1", expect.stringContaining("sample.fsb")],
       expect.objectContaining({ shell: false, windowsHide: true })
     );

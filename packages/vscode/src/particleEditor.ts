@@ -336,10 +336,11 @@ export class ParticleEditorProvider implements vscode.CustomTextEditorProvider {
           !applying &&
           [document.uri.toString(), layoutUri.toString()].includes(event.document.uri.toString())
         )
-          enqueue(refresh);
+          void enqueue(refresh);
       }),
       vscode.workspace.onDidSaveTextDocument((saved) => {
-        if ([document.uri.toString(), layoutUri.toString()].includes(saved.uri.toString())) enqueue(refresh);
+        if ([document.uri.toString(), layoutUri.toString()].includes(saved.uri.toString()))
+          void enqueue(refresh);
       }),
       vscode.workspace.onWillSaveTextDocument((event) => {
         if (
