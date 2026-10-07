@@ -21,6 +21,9 @@ const host = vi.hoisted(() => ({
   error: vi.fn(),
   command: vi.fn(),
   show: vi.fn(),
+  optionUpdates: 0,
+  recreateOnOptions: false,
+  restarted: undefined as Promise<void> | undefined,
 }));
 vi.mock("vscode", () => ({
   Uri: { file: (file: string) => URI.file(file) },
@@ -116,26 +119,48 @@ beforeEach(() => {
   host.command.mockReset();
   host.show.mockReset();
   host.create.mockReset();
-  host.create.mockImplementation(() => ({
-    webview: {
-      cspSource: "local",
-      options: {},
-      html: "",
-      asWebviewUri: (uri: URI) => uri,
-      postMessage: async (message: Record<string, unknown>) => {
-        host.messages.push(message);
-        return true;
+  host.optionUpdates = 0;
+  host.recreateOnOptions = false;
+  host.restarted = undefined;
+  host.create.mockImplementation(() => {
+    let options = {},
+      html = "";
+    return {
+      webview: {
+        cspSource: "local",
+        get options() {
+          return options;
+        },
+        set options(value: unknown) {
+          options = value as Record<string, unknown>;
+          host.optionUpdates++;
+          if (html && host.recreateOnOptions) {
+            host.recreateOnOptions = false;
+            host.restarted = host.receive!({ type: "ready" });
+          }
+        },
+        get html() {
+          return html;
+        },
+        set html(value: string) {
+          html = value;
+        },
+        asWebviewUri: (uri: URI) => uri,
+        postMessage: async (message: Record<string, unknown>) => {
+          host.messages.push(message);
+          return true;
+        },
+        onDidReceiveMessage: (handler: typeof host.receive) => {
+          host.receive = handler;
+          return { dispose: vi.fn() };
+        },
       },
-      onDidReceiveMessage: (handler: typeof host.receive) => {
-        host.receive = handler;
-        return { dispose: vi.fn() };
+      onDidDispose: (handler: () => void) => {
+        host.dispose = handler;
       },
-    },
-    onDidDispose: (handler: () => void) => {
-      host.dispose = handler;
-    },
-    dispose: () => host.dispose?.(),
-  }));
+      dispose: () => host.dispose?.(),
+    };
+  });
 });
 afterAll(async () => {
   host.dispose?.();
@@ -188,6 +213,34 @@ describe("resource inspection source model", () => {
 });
 
 describe("resource inspector host", () => {
+  it("keeps rendered resource actions valid without restarting the frontend when inspection completes", async () => {
+    const folder = path.join(mod, "gfx/portraits/portrait_modifiers");
+    await fs.mkdir(folder, { recursive: true });
+    const candidate = path.join(folder, "options_lifecycle.txt");
+    await fs.writeFile(candidate, "animations = {\n fat_additive = {}\n}");
+    const pack = path.join(mod, "gfx/portraits/portrait_animations/options.modifierpack");
+    await fs.mkdir(path.dirname(pack), { recursive: true });
+    await fs.writeFile(pack, "");
+    setSource("portrait_modifier = { animations = fat_additive }", pack);
+    host.recreateOnOptions = true;
+    try {
+      await createResourceTools(context(), config).open(URI.file(pack) as unknown as vscode.Uri);
+      await host.receive!({ type: "ready" });
+      const message = latest();
+      await host.receive!({ type: "open", revision: message.revision, id: "r0" });
+      expect(host.show).toHaveBeenCalledTimes(1);
+      expect((host.show.mock.calls[0][0] as URI).fsPath).toBe(URI.file(await fs.realpath(candidate)).fsPath);
+      expect(host.optionUpdates).toBe(1);
+      expect(host.restarted).toBeUndefined();
+      await host.receive!({ type: "refresh" });
+      expect(host.optionUpdates).toBe(1);
+      expect(host.open).toHaveBeenCalledTimes(1);
+    } finally {
+      host.dispose!();
+      await host.restarted;
+      await fs.unlink(candidate);
+    }
+  });
   it("reads unsaved source, resolves a font specimen, shows missing refs and accepts only known IDs", async () => {
     await fs.writeFile(path.join(mod, "fonts/current.ttf"), "test");
     setSource(

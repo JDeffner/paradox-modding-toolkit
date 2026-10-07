@@ -361,16 +361,6 @@ export function createResourceTools(
                 watcher.onDidDelete(changed)
               );
             }
-            view.webview.options = {
-              enableScripts: true,
-              localResourceRoots: [
-                source.root,
-                vscode.Uri.file(cache!.cacheDir),
-                ...[...known.values()]
-                  .filter((entry) => !entry.directory && !/\.dds$/i.test(entry.file))
-                  .map((entry) => vscode.Uri.file(entry.file)),
-              ],
-            };
             await send({
               type: "inspection",
               revision,
@@ -514,6 +504,8 @@ export function createResourceTools(
           cache = undefined;
         });
         context.subscriptions.push(view);
+        // Thumbnail decoding writes into cacheDir. Linked files open through VS Code;
+        // changing these roots after ready can recreate the frontend and stale its rows.
         view.webview.options = {
           enableScripts: true,
           localResourceRoots: [source.root, vscode.Uri.file(cache.cacheDir)],
