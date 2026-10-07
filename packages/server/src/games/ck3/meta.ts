@@ -29,8 +29,12 @@ export const ck3Meta: GameMeta = {
       ".particle",
     ],
     particle: true,
-    // gfx/portraits/portrait_animations/animations.modifierpack references the same folder's definitions.
-    modifierAnimationFields: { animations: "portrait_animation", animations_props: "portrait_animation" },
+    // animations.modifierpack values name children of these groups in
+    // portrait_modifiers/00_animation_expressions.txt and 00_animation_props.txt.
+    modifierAnimationFields: {
+      animations: { kind: "portrait_modifier_group", group: "animations" },
+      animations_props: { kind: "portrait_modifier_group", group: "animations_props" },
+    },
     map: {
       configPaths: [
         "map_data/default.map",

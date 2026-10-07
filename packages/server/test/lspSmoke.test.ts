@@ -586,6 +586,61 @@ describe.skipIf(!hasServer)("LSP smoke over node IPC (the client's transport)", 
     }
   );
 
+  it("resolves modifierpack fields to group members over IPC and preserves unsaved candidate text", async () => {
+    const folder = path.join(modDir, "gfx/portraits/portrait_modifiers");
+    fs.mkdirSync(folder, { recursive: true });
+    const candidate = path.join(folder, "px_resource_modifiers.txt");
+    const candidateUri = toUri(candidate);
+    fs.writeFileSync(
+      candidate,
+      "animations = { fat_additive = {} }\nanimations_props = { artifact_axe_equipped_prop = {} }"
+    );
+    const packUri = toUri(path.join(modDir, "gfx/portraits/portrait_animations/px_resource.modifierpack"));
+    const text =
+      "pack = { portrait_modifier = {\n trigger = { smoke_can_pay_trigger = yes }\n animations = fat_additive\n animations_props = artifact_axe_equipped_prop\n} }";
+    try {
+      await conn.sendNotification("textDocument/didOpen", {
+        textDocument: { uri: packUri, languageId: "paradox-ck3", version: 1, text },
+      });
+      const definition = (line: number, character: number) =>
+        conn.sendRequest<Location[]>("textDocument/definition", {
+          textDocument: { uri: packUri },
+          position: { line, character },
+        });
+      for (const [line, character, targetLine] of [
+        [2, 18, 0],
+        [3, 25, 1],
+      ]) {
+        const target = await definition(line, character);
+        expect(target).toHaveLength(1);
+        expect(URI.parse(target[0].uri).fsPath.toLowerCase()).toBe(candidate.toLowerCase());
+        expect(target[0].range).toEqual({
+          start: { line: targetLine, character: 0 },
+          end: { line: targetLine, character: 0 },
+        });
+      }
+      expect((await definition(1, 20)).map((target) => URI.parse(target.uri).fsPath.toLowerCase())).toContain(
+        URI.parse(eventsUri).fsPath.toLowerCase()
+      );
+      await conn.sendNotification("textDocument/didOpen", {
+        textDocument: {
+          uri: candidateUri,
+          languageId: "paradox-ck3",
+          version: 1,
+          text: "animations = {\n\n fat_additive = {}\n}",
+        },
+      });
+      expect((await definition(2, 18))[0].range.start.line).toBe(2);
+      expect(await definition(3, 25)).toEqual([]);
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri: candidateUri } });
+      expect((await definition(2, 18))[0].range.start.line).toBe(0);
+    } finally {
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri: packUri } });
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri: candidateUri } });
+      fs.unlinkSync(candidate);
+    }
+  });
+
   it.each([
     ["faith", "faith = faith:", "faith_details = { religion = smoke_religion }"],
     ["rite", "set_character_rite = rite:", "faith = smoke_faith"],

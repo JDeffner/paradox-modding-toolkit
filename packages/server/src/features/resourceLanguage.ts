@@ -18,7 +18,9 @@ import {
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import type { ParadoxSettings } from "@px-lsp/protocol/protocol";
 import { activeProfile } from "../games/active";
-import type { ServerData } from "../serverData";
+import { getParse } from "../parseCache";
+import { walkStatements } from "../parser";
+import { resourceDeclarationGroups } from "./resourceDeclarations";
 import { assetRoots } from "./assetPaths";
 import { provideDocumentSymbols } from "./symbols";
 import { provideFoldingRanges } from "./folding";
@@ -123,7 +125,7 @@ export function provideResourceDefinition(
   doc: TextDocument,
   position: Position,
   settings: ParadoxSettings,
-  data?: ServerData
+  readSource?: (file: string) => TextDocument | undefined
 ): Location[] {
   if (!supported(doc)) return [];
   const token = hit(doc, position);
@@ -138,26 +140,109 @@ export function provideResourceDefinition(
         },
       ];
   }
-  if (path.extname(URI.parse(doc.uri).fsPath).toLowerCase() === ".modifierpack" && data) {
-    const before = doc.getText().slice(0, token.start);
-    const field = /([\w]+)\s*=\s*$/.exec(before)?.[1];
-    const kind = field && activeProfile().fileTools?.modifierAnimationFields[field];
-    if (kind) {
-      const definitions = data.index.lookupAll(token.text).filter((def) => def.kind === kind);
-      const source = ["mod", "parent", "vanilla"].find((name) =>
-        definitions.some((def) => def.source === name)
-      );
-      return definitions
-        .filter((def) => def.source === source)
-        .map((def) => ({
-          uri: URI.file(def.file).toString(),
-          range: { start: { line: def.line, character: 0 }, end: { line: def.line, character: 0 } },
-        }));
-    }
-  }
+  const reference = resourceGroupReferenceAt(doc, position);
+  if (reference) return resourceGroupDefinition(settings, reference, readSource);
   return provideResourceSymbols(doc)
     .filter((symbol) => symbol.name === token.text)
     .map((symbol) => ({ uri: doc.uri, range: symbol.selectionRange }));
+}
+
+/** Profile-declared modifier fields stay distinct from ordinary script identifiers. */
+export function resourceGroupReferenceAt(doc: TextDocument, position: Position) {
+  if (!supported(doc) || path.extname(URI.parse(doc.uri).fsPath).toLowerCase() !== ".modifierpack")
+    return undefined;
+  const offset = doc.offsetAt(position);
+  let reference: { value: string; kind: string; group: string } | undefined;
+  walkStatements(getParse(doc).result.root, (statement) => {
+    if (statement.kind !== "assignment" || statement.value?.kind !== "scalar") return;
+    const target = activeProfile().fileTools?.modifierAnimationFields[statement.key.text];
+    if (target && offset >= statement.value.range.start && offset < statement.value.range.end)
+      reference = { value: statement.value.text, ...target };
+  });
+  return reference;
+}
+
+/** An explicit lookup reads only the schema folders required by this field. No index mutations. */
+function resourceGroupDefinition(
+  settings: ParadoxSettings,
+  reference: { value: string; kind: string; group: string },
+  readSource?: (file: string) => TextDocument | undefined
+): Location[] {
+  const folders = activeProfile()
+    .schema.filter((entry) => entry.kind === reference.kind)
+    .map((entry) => entry.path);
+  const roots = assetRoots(settings).filter(({ label }) => label !== "engine");
+  const shadowed = new Set<string>();
+  const maxBytes = 2 * 1024 * 1024;
+  for (const { root } of roots) {
+    let winner: { file: string; members: Map<string, number> } | undefined;
+    let canonicalRoot: string;
+    try {
+      canonicalRoot = fs.realpathSync(root);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      throw error;
+    }
+    const candidates: string[] = [];
+    const visited = new Set<string>();
+    function contained(file: string): string {
+      const canonical = fs.realpathSync(file);
+      const relative = path.relative(canonicalRoot, canonical);
+      if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative))
+        throw new Error(`Modifier source resolves outside its content folder: ${file}`);
+      return canonical;
+    }
+    function collect(directory: string): void {
+      let canonical: string;
+      try {
+        canonical = contained(directory);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+        throw error;
+      }
+      if (visited.has(canonical)) return;
+      visited.add(canonical);
+      for (const entry of fs.readdirSync(canonical, { withFileTypes: true })) {
+        if (entry.name.startsWith(".")) continue;
+        const file = path.join(directory, entry.name);
+        if (entry.isDirectory()) collect(file);
+        else if (entry.isFile() && entry.name.toLowerCase().endsWith(".txt")) candidates.push(file);
+        else if (entry.isSymbolicLink()) {
+          const stat = fs.statSync(contained(file));
+          if (stat.isDirectory()) collect(file);
+          else if (stat.isFile() && entry.name.toLowerCase().endsWith(".txt")) candidates.push(file);
+        }
+      }
+    }
+    for (const folder of folders) collect(path.join(root, folder));
+    candidates.sort();
+    for (const file of candidates) {
+      const relative = path.relative(root, file).replace(/\\/g, "/").toLowerCase();
+      if (shadowed.has(relative)) continue;
+      shadowed.add(relative);
+      const canonical = contained(file);
+      const live = readSource?.(file);
+      if (!live && fs.statSync(canonical).size > maxBytes)
+        throw new Error(`Modifier source exceeds the 2 MiB inspection limit: ${file}`);
+      const text = live ? live.getText() : fs.readFileSync(canonical, "utf8");
+      if (new TextEncoder().encode(text).byteLength > maxBytes)
+        throw new Error(`Modifier source exceeds the 2 MiB inspection limit: ${file}`);
+      const members = resourceDeclarationGroups(text).get(reference.group);
+      if (members) winner = { file, members };
+    }
+    if (winner) {
+      const line = winner.members.get(reference.value);
+      return line === undefined
+        ? []
+        : [
+            {
+              uri: URI.file(winner.file).toString(),
+              range: { start: { line, character: 0 }, end: { line, character: 0 } },
+            },
+          ];
+    }
+  }
+  return [];
 }
 
 export function provideResourceHover(

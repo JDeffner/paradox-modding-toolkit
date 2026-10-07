@@ -18,8 +18,6 @@ import {
   provideResourceSymbols,
   resolveResourcePath,
 } from "../src/features/resourceLanguage";
-import { ServerData } from "../src/serverData";
-import { extractDefinitions } from "../src/index/extract";
 import { devPath } from "../../../scripts/devPaths";
 
 const scratch = path.resolve(".local/testing/resource-language");
@@ -130,24 +128,65 @@ describe("resource configuration", () => {
     expect(provideResourceCompletion(doc, position, settings).items).toEqual([]);
     expect(provideResourceFolding(doc)).toEqual([]);
   });
-  it("navigates modifier animation fields through existing indexed definitions", () => {
-    const data = new ServerData();
-    const entry = ck3Profile.schema.find((row) => row.kind === "portrait_animation")!;
+  it("navigates each modifierpack field to the corresponding group's child without a background index", () => {
     const file = write(
-      "gfx/portraits/portrait_animations/test.txt",
-      'idle = { animation = "gfx/test.anim" }'
+      "gfx/portraits/portrait_modifiers/test.txt",
+      "animations = { usage = none fat_additive = { dna_modifiers = {} } }\nanimations_props = { artifact_axe_equipped_prop = { dna_modifiers = {} } }"
     );
-    data.index.addAll(extractDefinitions(fs.readFileSync(file, "utf8"), entry, file, "mod"));
-    const { doc, position } = document(
-      "one_handed_axe = { portrait_modifier = { trigger = { exists = this } animations = id|le } }",
-      "gfx/portraits/portrait_animations/test.modifierpack",
+    write("gfx/portraits/portrait_animations/test.txt", "fat_additive = {}\nartifact_axe_equipped_prop = {}");
+    for (const [field, value, line] of [
+      ["animations", "fat_additive", 0],
+      ["animations_props", "artifact_axe_equipped_prop", 1],
+    ] as const) {
+      const { doc, position } = document(
+        `one_handed_axe = { portrait_modifier = { trigger = { exists = this } ${field} = ${value.slice(0, 3)}|${value.slice(3)} } }`,
+        "gfx/portraits/portrait_animations/test.modifierpack",
+        "paradox-ck3"
+      );
+      expect(provideResourceDefinition(doc, position, settings)).toEqual([
+        {
+          uri: URI.file(file).toString(),
+          range: { start: { line, character: 0 }, end: { line, character: 0 } },
+        },
+      ]);
+      const live = TextDocument.create(
+        URI.file(file).toString(),
+        "paradox-ck3",
+        2,
+        `\n\n${field} = { ${value} = {} }`
+      );
+      expect(provideResourceDefinition(doc, position, settings, () => live)[0].range.start.line).toBe(2);
+    }
+    const wrong = document(
+      "portrait_modifier = { animations = artifact_axe_eq|uipped_prop }",
+      "gfx/portraits/test.modifierpack",
       "paradox-ck3"
     );
-    expect(provideResourceDefinition(doc, position, settings, data)[0].uri).toBe(URI.file(file).toString());
+    expect(provideResourceDefinition(wrong.doc, wrong.position, settings)).toEqual([]);
   });
 });
 
 const installedGame = devPath("gamePath", "ck3");
+it.skipIf(!installedGame)("resolves installed modifierpack members to their declared groups", () => {
+  const file = path.join(installedGame!, "gfx/portraits/portrait_animations/animations.modifierpack");
+  const text = fs.readFileSync(file, "utf8");
+  const doc = TextDocument.create(URI.file(file).toString(), "paradox-ck3", 1, text);
+  for (const [value, relative] of [
+    ["fat_additive", "gfx/portraits/portrait_modifiers/00_animation_expressions.txt"],
+    ["artifact_axe_equipped_prop", "gfx/portraits/portrait_modifiers/00_animation_props.txt"],
+  ]) {
+    const target = provideResourceDefinition(doc, doc.positionAt(text.indexOf(value) + 2), {
+      ...settings,
+      modPath: null,
+      gamePath: installedGame!,
+    });
+    expect(target[0].uri).toBe(URI.file(path.join(installedGame!, relative)).toString());
+    const line = fs.readFileSync(path.join(installedGame!, relative), "utf8").split("\n")[
+      target[0].range.start.line
+    ];
+    expect(line.trim()).toMatch(new RegExp(`^${value}\\s*=\\s*\\{`));
+  }
+});
 it.skipIf(!installedGame)("reads real shader/font/map/particle shapes through the feature APIs", () => {
   for (const relative of [
     "gfx/FX/pdxmesh.shader",

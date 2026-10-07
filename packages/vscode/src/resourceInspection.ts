@@ -6,6 +6,7 @@ export interface InspectedReference {
   value: string;
   line: number;
   kind: "path" | "animation";
+  field?: string;
 }
 export interface InspectedProperty {
   name: string;
@@ -29,10 +30,12 @@ export function inspectResource(
   const line = (offset: number) => text.slice(0, offset).split("\n").length - 1;
   const lexical = lexResource(text, shader);
   const seen = new Set<string>();
-  const add = (value: string, offset: number, kind: InspectedReference["kind"]) => {
-    if (seen.has(`${kind}:${value}`)) return;
-    seen.add(`${kind}:${value}`);
-    if (references.length < 200) references.push({ value, line: line(offset), kind });
+  const add = (value: string, offset: number, kind: InspectedReference["kind"], field?: string) => {
+    const key = `${kind}:${field ?? ""}:${value}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    if (references.length < 200)
+      references.push({ value, line: line(offset), kind, ...(field ? { field } : {}) });
   };
   for (const token of lexical) {
     if (
@@ -73,7 +76,7 @@ export function inspectResource(
         if (properties.length < 400)
           properties.push({ name, value: statement.value.text, line: line(statement.key.range.start) });
         if (animationFields.includes(statement.key.text))
-          add(statement.value.text, statement.value.range.start, "animation");
+          add(statement.value.text, statement.value.range.start, "animation", statement.key.text);
       } else if (
         statement.value.kind === "block" &&
         statement.value.statements.every((entry) => entry.kind === "value" && entry.value.kind === "scalar")

@@ -67,7 +67,8 @@ export interface FileToolsProfile {
   /** Text extensions verified in the installed corpus, opened on demand. */
   textExtensions: string[];
   particle: boolean;
-  modifierAnimationFields: Record<string, string>;
+  /** Modifierpack scalar field to the schema database and its named group. */
+  modifierAnimationFields: Record<string, { kind: string; group: string }>;
   map: {
     configPaths: string[];
     csvRoles: Record<string, { columns: string[]; header: boolean; sentinelId: number; defaults?: string[] }>;

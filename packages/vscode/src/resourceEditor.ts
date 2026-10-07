@@ -4,7 +4,7 @@ import * as path from "path";
 import type { PxConfig } from "./config";
 import { GAME_METAS } from "./gameDetect";
 import { resolveProfile } from "@px-lsp/server/games/registry";
-import { parseScript } from "@px-lsp/server/parser";
+import { resourceDeclarationGroups } from "@px-lsp/server/features/resourceDeclarations";
 import { inspectResource, PreviewRevision, type InspectedReference } from "./resourceInspection";
 import { resourcePreviewHtml } from "./webviews/resourcePreview/html";
 import type { AppToHost, HostToApp, ResourceRow } from "./webviews/resourcePreview/messages";
@@ -17,6 +17,8 @@ const MAX_SOURCE = 2 * 1024 * 1024;
 const TEXTURE = /\.(dds|png|jpg|jpeg|tga|bmp)$/i;
 const MEDIA = /\.(ttf|otf|wav|ogg|mp3|bank|bk2)$/i;
 const MESH = /\.(mesh|anim|asset)$/i;
+const fileKey = (file: string): string =>
+  process.platform === "win32" ? path.resolve(file).toLowerCase() : path.resolve(file);
 const inside = (root: string, file: string): boolean => {
   const relative = path.relative(root, file);
   return (
@@ -87,7 +89,13 @@ export function createResourceTools(
         let watched: vscode.Disposable[] = [];
         let known = new Map<string, { file: string; row: ResourceRow; directory: boolean }>();
         let latestRevision = 0;
-        const animationSources = new Map<string, { version: number; definitions: Map<string, number> }>();
+        const animationSources = new Map<
+          string,
+          { identity: string; groups: Map<string, Map<string, number>> }
+        >();
+        const animationAliases = new Map<string, string>();
+        const animationKey = (file: string) => animationAliases.get(fileKey(file)) ?? fileKey(file);
+        const animationFolders = new Set<string>();
         let disposed = false;
         const send = (message: HostToApp) =>
           disposed ? Promise.resolve(false) : view.webview.postMessage(message);
@@ -113,44 +121,114 @@ export function createResourceTools(
           return undefined;
         }
         async function animation(
-          reference: InspectedReference
+          reference: InspectedReference,
+          revision: number
         ): Promise<{ file: string; line: number } | undefined> {
-          const kind = metadata!.modifierAnimationFields[Object.keys(metadata!.modifierAnimationFields)[0]];
+          const current = () => {
+            if (!revisions.current(revision)) throw new Error("Resource inspection was superseded.");
+          };
+          const target = reference.field && metadata!.modifierAnimationFields[reference.field];
+          if (!target) return undefined;
           const folders = resolveProfile(config.gameId)
-            .schema.filter((entry) => entry.kind === kind)
+            .schema.filter((entry) => entry.kind === target.kind)
             .map((entry) => entry.path);
-          for (const root of roots)
+          const shadowed = new Set<string>();
+          for (const root of roots) {
+            let winner: { file: string; members: Map<string, number> } | undefined;
             for (const folder of folders) {
-              let entries: string[];
-              try {
-                entries = (await fs.readdir(await checkedResource(path.join(root, folder), roots)))
-                  .filter((file) => file.endsWith(".txt"))
-                  .sort()
-                  .slice(0, 30);
-              } catch (error) {
-                if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
-                throw error;
-              }
-              for (const entry of entries) {
-                const file = await checkedResource(path.join(root, folder, entry), roots);
-                if ((await fs.stat(file)).size > MAX_SOURCE) continue;
-                const other = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
-                let cached = animationSources.get(file);
-                if (!cached || cached.version !== other.version) {
-                  cached = { version: other.version, definitions: new Map() };
-                  for (const declaration of parseScript(other.getText()).root.statements) {
-                    if (declaration.kind === "assignment")
-                      cached.definitions.set(
-                        declaration.key.text,
-                        other.positionAt(declaration.range.start).line
-                      );
-                  }
-                  animationSources.set(file, cached);
+              current();
+              const pending = [path.join(root, folder)];
+              const visited = new Set<string>();
+              const candidates: { logical: string; file: string }[] = [];
+              while (pending.length) {
+                current();
+                const directory = pending.pop()!;
+                let canonical: string;
+                try {
+                  canonical = await checkedResource(directory, roots);
+                } catch (error) {
+                  if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+                  throw error;
                 }
-                const line = cached.definitions.get(reference.value);
-                if (line !== undefined) return { file, line };
+                current();
+                if (visited.has(fileKey(canonical))) continue;
+                visited.add(fileKey(canonical));
+                animationFolders.add(directory);
+                const entries = await fs.readdir(canonical, { withFileTypes: true });
+                current();
+                for (const entry of entries) {
+                  if (entry.name.startsWith(".")) continue;
+                  const logical = path.join(directory, entry.name);
+                  if (entry.isDirectory()) pending.push(logical);
+                  else if (entry.isFile() && entry.name.toLowerCase().endsWith(".txt"))
+                    candidates.push({ logical, file: path.join(canonical, entry.name) });
+                  else if (entry.isSymbolicLink()) {
+                    const linked = await checkedResource(logical, roots);
+                    const stat = await fs.stat(linked);
+                    current();
+                    if (stat.isDirectory()) pending.push(logical);
+                    else if (stat.isFile() && entry.name.toLowerCase().endsWith(".txt"))
+                      candidates.push({ logical, file: linked });
+                  }
+                }
+              }
+              candidates.sort((a, b) => (a.logical < b.logical ? -1 : a.logical > b.logical ? 1 : 0));
+              for (const candidate of candidates) {
+                current();
+                const relative = path.relative(root, candidate.logical).replace(/\\/g, "/").toLowerCase();
+                if (shadowed.has(relative)) continue;
+                shadowed.add(relative);
+                const file = await checkedResource(candidate.file, roots);
+                current();
+                const key = fileKey(file);
+                animationAliases.set(fileKey(candidate.logical), key);
+                const dirty = vscode.workspace.textDocuments.find(
+                  (open) =>
+                    open.isDirty && open.uri.scheme === "file" && animationKey(open.uri.fsPath) === key
+                );
+                const stat = dirty ? undefined : await fs.stat(file);
+                current();
+                if ((stat?.size ?? Buffer.byteLength(dirty!.getText(), "utf8")) > MAX_SOURCE)
+                  throw new Error(`Modifier source exceeds the 2 MiB inspection limit: ${candidate.logical}`);
+                const identity = dirty ? `buffer:${dirty.version}` : `disk:${stat!.mtimeMs}:${stat!.size}`;
+                let cached = animationSources.get(key);
+                if (!cached || cached.identity !== identity) {
+                  let text: string;
+                  if (dirty) text = dirty.getText();
+                  else {
+                    const handle = await fs.open(file, "r");
+                    try {
+                      const bytes = Buffer.alloc(MAX_SOURCE + 1);
+                      let length = 0;
+                      while (length < bytes.length) {
+                        current();
+                        const read = await handle.read(bytes, length, bytes.length - length, null);
+                        current();
+                        if (!read.bytesRead) break;
+                        length += read.bytesRead;
+                      }
+                      if (length > MAX_SOURCE)
+                        throw new Error(
+                          `Modifier source exceeds the 2 MiB inspection limit: ${candidate.logical}`
+                        );
+                      text = bytes.toString("utf8", 0, length);
+                    } finally {
+                      await handle.close();
+                    }
+                  }
+                  current();
+                  cached = { identity, groups: resourceDeclarationGroups(text) };
+                  animationSources.set(key, cached);
+                }
+                const members = cached.groups.get(target.group);
+                if (members) winner = { file, members };
               }
             }
+            if (winner) {
+              const line = winner.members.get(reference.value);
+              return line === undefined ? undefined : { file: winner.file, line };
+            }
+          }
           return undefined;
         }
         async function refresh(): Promise<void> {
@@ -176,7 +254,8 @@ export function createResourceTools(
             let more = false;
             for (const reference of inspection.references) {
               const id = `r${rows.length}`;
-              const declaration = reference.kind === "animation" ? await animation(reference) : undefined;
+              const declaration =
+                reference.kind === "animation" ? await animation(reference, revision) : undefined;
               const file =
                 declaration?.file ?? (reference.kind === "path" ? await find(reference.value) : undefined);
               const directory = file ? (await fs.stat(file)).isDirectory() : false;
@@ -197,12 +276,12 @@ export function createResourceTools(
                 line: declaration?.line ?? reference.line,
                 status: file
                   ? reference.kind === "animation"
-                    ? "Animation definition"
+                    ? "Modifier definition"
                     : directory
                       ? "Resource folder"
                       : "Resolved resource"
                   : reference.kind === "animation"
-                    ? "Animation definition was not found in the first 30 text files per definition folder."
+                    ? "Modifier definition was not found in the configured group."
                     : "Resource was not found.",
                 preview,
               };
@@ -260,10 +339,26 @@ export function createResourceTools(
                 watcher,
                 watcher.onDidChange(() => {
                   cache?.invalidateFile(file);
+                  animationSources.delete(animationKey(file));
                   schedule();
                 }),
                 watcher.onDidCreate(schedule),
                 watcher.onDidDelete(schedule)
+              );
+            }
+            for (const folder of animationFolders) {
+              const watcher = vscode.workspace.createFileSystemWatcher(
+                new vscode.RelativePattern(folder, "*.txt")
+              );
+              const changed = (changedUri: vscode.Uri) => {
+                animationSources.delete(animationKey(changedUri.fsPath));
+                schedule();
+              };
+              watched.push(
+                watcher,
+                watcher.onDidChange(changed),
+                watcher.onDidCreate(changed),
+                watcher.onDidDelete(changed)
               );
             }
             view.webview.options = {
@@ -305,14 +400,22 @@ export function createResourceTools(
           vscode.workspace.onDidChangeTextDocument((event) => {
             if (
               event.document === document ||
+              animationAliases.has(fileKey(event.document.uri.fsPath)) ||
+              animationSources.has(animationKey(event.document.uri.fsPath)) ||
               [...known.values()].some((entry) => entry.file === event.document.uri.fsPath)
-            )
+            ) {
+              animationSources.delete(animationKey(event.document.uri.fsPath));
               schedule();
+            }
+          }),
+          vscode.workspace.onDidCloseTextDocument((closed) => {
+            if (animationSources.delete(animationKey(closed.uri.fsPath))) schedule();
           }),
           view.webview.onDidReceiveMessage(async (message: AppToHost) => {
             if (!message || typeof message !== "object") return;
             try {
               if (message.type === "ready" || message.type === "refresh") {
+                if (message.type === "refresh") animationSources.clear();
                 if (message.type === "refresh")
                   for (const resource of known.values()) cache?.invalidateFile(resource.file);
                 await refresh();
@@ -406,6 +509,8 @@ export function createResourceTools(
           subscriptions.forEach((subscription) => subscription.dispose());
           known.clear();
           animationSources.clear();
+          animationAliases.clear();
+          animationFolders.clear();
           cache = undefined;
         });
         context.subscriptions.push(view);

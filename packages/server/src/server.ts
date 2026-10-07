@@ -29,6 +29,7 @@ import {
   isResourceDocument,
   provideResourceCompletion,
   provideResourceDefinition,
+  resourceGroupReferenceAt,
   provideResourceHover,
   provideResourceLinks,
   provideResourceSymbols,
@@ -2420,8 +2421,15 @@ connection.onDefinition((params) =>
     const doc = documents.get(params.textDocument.uri);
     if (!doc) return [];
     if (isShaderDocument(doc) || isResourceDocument(doc) || doc.uri.toLowerCase().endsWith(".modifierpack")) {
-      const resource = provideResourceDefinition(doc, params.position, settings, data);
-      if (resource.length || !isScriptLanguage(doc.languageId)) return resource;
+      const resource = provideResourceDefinition(doc, params.position, settings, (file) =>
+        documents.all().find((open) => matchesSourceFile(file, open.uri))
+      );
+      if (
+        resource.length ||
+        resourceGroupReferenceAt(doc, params.position) ||
+        !isScriptLanguage(doc.languageId)
+      )
+        return resource;
     }
     // Loc files: navigate [ ... ] datafunction names (custom loc, saved scopes).
     // Plain loc-key jumps stay with the client-side script-usage provider.

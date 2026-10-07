@@ -6,6 +6,7 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import type { PxConfig } from "../src/config";
 import type * as vscode from "vscode";
 import { inspectResource, PreviewRevision } from "../src/resourceInspection";
+import { devPath } from "../../../scripts/devPaths";
 
 const host = vi.hoisted(() => ({
   messages: [] as Record<string, unknown>[],
@@ -13,6 +14,8 @@ const host = vi.hoisted(() => ({
   change: undefined as ((event: { document: unknown }) => void) | undefined,
   dispose: undefined as (() => void) | undefined,
   document: undefined as unknown,
+  textDocuments: [] as unknown[],
+  open: vi.fn(async () => host.document),
   watched: [] as { dispose: ReturnType<typeof vi.fn> }[],
   create: vi.fn(),
   error: vi.fn(),
@@ -31,7 +34,11 @@ vi.mock("vscode", () => ({
   commands: { executeCommand: host.command },
   window: { createWebviewPanel: host.create, showErrorMessage: host.error, showTextDocument: host.show },
   workspace: {
-    openTextDocument: async () => host.document,
+    openTextDocument: host.open,
+    get textDocuments() {
+      return host.textDocuments;
+    },
+    onDidCloseTextDocument: () => ({ dispose: vi.fn() }),
     onDidChangeTextDocument: (handler: typeof host.change) => {
       host.change = handler;
       return { dispose: vi.fn() };
@@ -90,6 +97,7 @@ const context = () =>
   ({ subscriptions: [], globalStorageUri: URI.file(root) }) as unknown as vscode.ExtensionContext;
 function setSource(text: string, file = source) {
   const document = TextDocument.create(URI.file(file).toString(), "paradox-resource", 1, text);
+  Object.defineProperty(document, "uri", { value: URI.file(file) });
   host.document = Object.assign(document, { isDirty: true });
   return document;
 }
@@ -102,6 +110,8 @@ beforeEach(() => {
   host.receive = undefined;
   host.change = undefined;
   host.dispose = undefined;
+  host.textDocuments = [];
+  host.open.mockClear();
   host.error.mockReset();
   host.command.mockReset();
   host.show.mockReset();
@@ -163,6 +173,17 @@ describe("resource inspection source model", () => {
     expect(revision.current(second)).toBe(true);
     revision.dispose();
     expect(revision.current(second)).toBe(false);
+  });
+  it("retains the reference field when both groups use the same member name", () => {
+    const result = inspectResource(
+      "portrait_modifier = { animations = shared animations_props = shared }",
+      false,
+      ["animations", "animations_props"]
+    );
+    expect(result.references).toEqual([
+      { value: "shared", line: 0, kind: "animation", field: "animations" },
+      { value: "shared", line: 0, kind: "animation", field: "animations_props" },
+    ]);
   });
 });
 
@@ -253,4 +274,104 @@ describe("resource inspector host", () => {
     await fs.writeFile(outside, "outside");
     await expect(checkedResource(outside, [mod, game])).rejects.toThrow("outside the configured");
   });
+  it("finds late animation declarations, keeps last-wins overlays and reads dirty candidates without opening other documents", async () => {
+    const folder = "gfx/portraits/portrait_modifiers";
+    await fs.mkdir(path.join(mod, folder), { recursive: true });
+    await fs.mkdir(path.join(game, folder), { recursive: true });
+    await Promise.all(
+      Array.from({ length: 40 }, (_, i) =>
+        fs.writeFile(path.join(mod, folder, `${String(i).padStart(2, "0")}_unused.txt`), `unused_${i} = {}`)
+      )
+    );
+    await fs.writeFile(path.join(mod, folder, "00_first.txt"), "animations = { fat_additive = {} }\n");
+    const candidate = path.join(mod, folder, "99_last.txt");
+    await fs.writeFile(candidate, "disk_only = {}\n");
+    await fs.writeFile(path.join(game, folder, "99_last.txt"), "animations = { fat_additive = {} }\n");
+    const resource = path.join(mod, folder, "view.modifierpack");
+    await fs.writeFile(resource, "");
+    const sourceDocument = setSource("portrait_modifier = { animations = fat_additive }", resource);
+    const dirty = Object.assign(
+      TextDocument.create(
+        URI.file(candidate).toString(),
+        "paradox-ck3",
+        1,
+        "animations = {\n fat_additive = {}\n}"
+      ),
+      { isDirty: true }
+    );
+    Object.defineProperty(dirty, "uri", { value: URI.file(candidate) });
+    host.textDocuments = [sourceDocument, dirty];
+    await createResourceTools(context(), config).open(URI.file(resource) as unknown as vscode.Uri);
+    await host.receive!({ type: "ready" });
+    expect(latest().resources).toEqual([expect.objectContaining({ status: "Modifier definition", line: 1 })]);
+    await host.receive!({ type: "open", revision: latest().revision, id: "r0" });
+    expect((host.show.mock.calls.at(-1)![0] as URI).fsPath).toBe(
+      URI.file(await fs.realpath(candidate)).fsPath
+    );
+    expect(host.open).toHaveBeenCalledTimes(1);
+    TextDocument.update(dirty, [{ text: "other = {}" }], 2);
+    host.change!({ document: dirty });
+    await vi.waitFor(() => expect((latest().resources as { line: number }[])[0].line).toBe(0));
+    await host.receive!({ type: "open", revision: latest().revision, id: "r0" });
+    expect((host.show.mock.calls.at(-1)![0] as URI).fsPath).toBe(
+      URI.file(await fs.realpath(path.join(mod, folder, "00_first.txt"))).fsPath
+    );
+    host.textDocuments = [sourceDocument];
+    await fs.writeFile(candidate, "animations = {\n\n fat_additive = {}\n}");
+    await host.receive!({ type: "refresh" });
+    expect((latest().resources as { line: number }[])[0].line).toBe(2);
+    expect(host.open).toHaveBeenCalledTimes(1);
+    host.dispose!();
+  });
+  it("reports oversized animation sources instead of a false missing declaration", async () => {
+    const folder = path.join(mod, "gfx/portraits/portrait_modifiers");
+    await fs.mkdir(folder, { recursive: true });
+    const oversized = path.join(folder, "oversized.txt");
+    await fs.writeFile(oversized, " ".repeat(2 * 1024 * 1024 + 1));
+    try {
+      setSource("portrait_modifier = { animations = absent }");
+      await createResourceTools(context(), config).open(URI.file(source) as unknown as vscode.Uri);
+      await host.receive!({ type: "ready" });
+      expect(host.messages.at(-1)).toMatchObject({
+        type: "error",
+        message: expect.stringContaining("Modifier source exceeds the 2 MiB inspection limit"),
+      });
+      expect(host.open).toHaveBeenCalledTimes(1);
+      host.dispose!();
+    } finally {
+      await fs.unlink(oversized);
+    }
+  });
+  it.skipIf(!devPath("gamePath", "ck3"))(
+    "inspects real modifierpack references without opening candidate documents",
+    async () => {
+      const installedGame = devPath("gamePath", "ck3")!;
+      const file = path.join(installedGame, "gfx/portraits/portrait_animations/animations.modifierpack");
+      setSource(await fs.readFile(file, "utf8"), file);
+      const installedConfig = () => ({ ...config(), modPath: null, gamePath: installedGame });
+      await createResourceTools(context(), installedConfig).open(URI.file(file) as unknown as vscode.Uri);
+      await host.receive!({ type: "ready" });
+      const message = latest();
+      expect(message).toBeDefined();
+      for (const [value, relative] of [
+        ["fat_additive", "gfx/portraits/portrait_modifiers/00_animation_expressions.txt"],
+        ["artifact_axe_equipped_prop", "gfx/portraits/portrait_modifiers/00_animation_props.txt"],
+      ]) {
+        const row = (message.resources as { id: string; value: string; line: number; status: string }[]).find(
+          (entry) => entry.value === value
+        )!;
+        expect(row.status).toBe("Modifier definition");
+        expect(host.open).toHaveBeenCalledTimes(1);
+        const target = path.join(installedGame, relative);
+        expect((await fs.readFile(target, "utf8")).split("\n")[row.line].trim()).toMatch(
+          new RegExp(`^${value}\\s*=\\s*\\{`)
+        );
+        await host.receive!({ type: "open", revision: message.revision, id: row.id });
+        expect((host.show.mock.calls.at(-1)![0] as URI).fsPath).toBe(
+          URI.file(await fs.realpath(target)).fsPath
+        );
+      }
+      host.dispose!();
+    }
+  );
 });
