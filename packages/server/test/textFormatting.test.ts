@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { TextFormattingIndex, rgbCss } from "../src/data/textFormatting";
 import { provideFormatTagCompletion, provideFormatTagHover } from "../src/features/locFormatting";
+import * as path from "path";
 
 const BASE = `textformatting = {
 	format = { name = G format = "color:{0,1,0}" override = no }
@@ -22,6 +23,30 @@ function baseIndex(): TextFormattingIndex {
 }
 
 describe("textformatting harvest", () => {
+  it("merges unsaved-only candidates in FIOS order and remembers shadowed sources", () => {
+    const root = path.resolve(".local/testing/format-open-candidates");
+    const first = path.join(root, "gui/aa.gui");
+    const last = path.join(root, "gui/zz.gui");
+    const excluded = path.join(root, "gui/excluded.gui");
+    const outside = path.join(root, "events/outside.gui");
+    const reads: string[] = [];
+    const idx = new TextFormattingIndex();
+    idx.addLayer(
+      root,
+      "mod",
+      (file) => file !== excluded,
+      (file) => {
+        reads.push(file);
+        return `textformatting = { format = { name = PolicyTag format = "color:{${file === first ? "1,0,0" : "0,1,0"}}" } }`;
+      },
+      [last, first, first, excluded, outside]
+    );
+    expect(reads).toEqual([first, last]);
+    expect(idx.resolve("PolicyTag").rgb).toEqual([1, 0, 0]);
+    expect(idx.hasSource(first)).toBe(true);
+    expect(idx.hasSource(last)).toBe(true);
+    expect(idx.hasSource(excluded)).toBe(false);
+  });
   it("parses the format blocks and engine built-ins", () => {
     const idx = baseIndex();
     expect(idx.names()).toContain("G");

@@ -1037,27 +1037,29 @@ function harvestEngineData(): void {
   // engine + game + dependency parents so mod definitions win.
   const parentLayerRoots = dependencyParentRoots();
   const modLayerRoots = [...(settings.modPath ? [settings.modPath] : []), ...workspaceModRoots()];
+  const open = documents.all().filter((doc) => doc.uri.startsWith("file:"));
+  const openFiles = open.map((doc) => URI.parse(doc.uri).fsPath);
+  const documentFor = (file: string) => open.find((doc) => matchesSourceFile(file, doc.uri));
   const include = (root: string) => (file: string) =>
-    shouldIndexFile(indexingPolicy, path.relative(root, file));
-  const read = (file: string) =>
-    documents
-      .all()
-      .find((doc) => doc.uri.startsWith("file:") && matchesSourceFile(file, doc.uri))
-      ?.getText() ?? readFileStripBom(file);
+    documentFor(file) !== undefined || shouldIndexFile(indexingPolicy, path.relative(root, file));
+  const read = (file: string) => documentFor(file)?.getText() ?? readFileStripBom(file);
   const defines = new DefinesIndex();
-  for (const root of engineRoots()) defines.addLayer(root, "jomini", include(root), read);
-  if (settings.gamePath) defines.addLayer(settings.gamePath, "game", include(settings.gamePath), read);
-  for (const root of parentLayerRoots) defines.addLayer(root, "parent", include(root), read);
-  for (const root of modLayerRoots) defines.addLayer(root, "mod", include(root), read);
+  for (const root of engineRoots()) defines.addLayer(root, "jomini", include(root), read, openFiles);
+  if (settings.gamePath)
+    defines.addLayer(settings.gamePath, "game", include(settings.gamePath), read, openFiles);
+  for (const root of parentLayerRoots) defines.addLayer(root, "parent", include(root), read, openFiles);
+  for (const root of modLayerRoots) defines.addLayer(root, "mod", include(root), read, openFiles);
   data.defines = defines;
   const tDef = Date.now() - t0;
 
   const t1 = Date.now();
   const textFormatting = new TextFormattingIndex();
-  for (const root of engineRoots()) textFormatting.addLayer(root, "jomini", include(root), read);
-  if (settings.gamePath) textFormatting.addLayer(settings.gamePath, "game", include(settings.gamePath), read);
-  for (const root of parentLayerRoots) textFormatting.addLayer(root, "parent", include(root), read);
-  for (const root of modLayerRoots) textFormatting.addLayer(root, "mod", include(root), read);
+  for (const root of engineRoots()) textFormatting.addLayer(root, "jomini", include(root), read, openFiles);
+  if (settings.gamePath)
+    textFormatting.addLayer(settings.gamePath, "game", include(settings.gamePath), read, openFiles);
+  for (const root of parentLayerRoots)
+    textFormatting.addLayer(root, "parent", include(root), read, openFiles);
+  for (const root of modLayerRoots) textFormatting.addLayer(root, "mod", include(root), read, openFiles);
   data.textFormatting = textFormatting;
   log(
     `harvested defines: ${defines.count} constants (${tDef}ms), ` +
@@ -1828,12 +1830,35 @@ function backgroundFileAllowed(file: string): boolean {
   return roots.some((root) => shouldIndexFile(indexingPolicy, path.relative(root, file)));
 }
 
-function mentionsTextFormatting(fsPath: string): boolean {
-  try {
-    return fs.readFileSync(fsPath, "utf8").includes("textformatting");
-  } catch {
-    return false;
+/** Only define sources and known/current format sources need this separate harvest. */
+function refreshEngineDataForFile(fsPath: string): void {
+  const lower = fsPath.toLowerCase().replace(/\\/g, "/");
+  const isDefines = lower.endsWith(".txt") && lower.includes("/common/defines/");
+  const isGui = lower.endsWith(".gui");
+  if (!isDefines && !isGui) return;
+  const roots = [
+    ...engineRoots(),
+    ...(settings.gamePath ? [settings.gamePath] : []),
+    ...parentRoots(),
+    ...(settings.modPath ? [settings.modPath] : []),
+  ];
+  if (
+    !roots.some((root) => {
+      const relative = path.relative(root, fsPath);
+      return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+    })
+  )
+    return;
+  if (!isDefines && !data.textFormatting.hasSource(fsPath)) {
+    const open = documents
+      .all()
+      .find((doc) => doc.uri.startsWith("file:") && matchesSourceFile(fsPath, doc.uri));
+    if (!open && !backgroundFileAllowed(fsPath)) return;
+    const text = open?.getText() ?? readFileStripBom(fsPath);
+    if (!text?.toLowerCase().includes("textformatting")) return;
   }
+  harvestEngineData();
+  scheduleRefresh();
 }
 
 function applyModFileChange(fsPath: string): void {
@@ -1843,14 +1868,7 @@ function applyModFileChange(fsPath: string): void {
   if (lower.endsWith(".mod") || lower.endsWith("metadata.json")) refreshModOrigin();
   if (lower.endsWith(".gui")) invalidateGuiDefsCache();
   if (isCalendarFile(fsPath, activeProfile())) calendarByRoot.clear();
-  // Full re-harvest when a mod defines file or a gui file WITH textformatting
-  // changed. Not on every .gui: the harvest reads only those out of gui/, and
-  // autosave fires this after every GUI editor gesture.
-  if (
-    (backgroundFileAllowed(fsPath) && lower.replace(/\\/g, "/").includes("common/defines/")) ||
-    (lower.endsWith(".gui") && backgroundFileAllowed(fsPath) && mentionsTextFormatting(fsPath))
-  )
-    harvestEngineData();
+  refreshEngineDataForFile(fsPath);
 }
 
 connection.onNotification(modFileChangedNotification, (params: ModFileChangeParams) => {
@@ -2715,6 +2733,7 @@ documents.onDidOpen((e) => {
   if (e.document.uri.startsWith("file:")) {
     lazyRefs.invalidateFile(URI.parse(e.document.uri).fsPath);
     rescanModFile(URI.parse(e.document.uri).fsPath);
+    refreshEngineDataForFile(URI.parse(e.document.uri).fsPath);
   }
   validateDocument(e.document);
 });
@@ -2763,6 +2782,7 @@ documents.onDidClose((e) => {
     // leave the persistent index when the document closes.
     rescanDigests.delete(fsPath.toLowerCase());
     rescanModFile(fsPath);
+    refreshEngineDataForFile(fsPath);
   }
   const timer = validationTimers.get(uri);
   if (timer) clearTimeout(timer);

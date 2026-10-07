@@ -2283,6 +2283,151 @@ describe.skipIf(!hasServer)("LSP smoke over node IPC (the client's transport)", 
     expect(applied).toContain("position = { 55 -5 }");
     expect(applied).toContain("size = { 40 40 }");
   });
+  it("keeps excluded and unsaved-only define/format sources fresh through open, edit and close", async () => {
+    const files: string[] = [];
+    const opened = new Set<string>();
+    const write = (root: string, relative: string, text: string) => {
+      const file = path.join(root, relative);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, text);
+      files.push(file);
+      return file;
+    };
+    const define = (value: number) => `NPolicy = { VALUE = ${value} }`;
+    const formats = (color: string, override = false, transient = false) =>
+      `textformatting = { format = { name = PolicyTag format = "color:{${color}}" override = ${override ? "yes" : "no"} } ${transient ? 'format = { name = PolicyTransient format = "italic" }' : ""} }`;
+    write(depDir, "common/defines/00_policy_base.txt", define(10));
+    write(depDir, "gui/00_policy_base.gui", formats("0,1,0"));
+    const excludedDefine = write(modDir, "common/defines/aa_policy_excluded.txt", define(20));
+    const excludedFormat = write(modDir, "gui/aa_policy_excluded.gui", formats("1,0,0", true, true));
+    const newDefine = path.join(modDir, "common/defines/zz_policy_unsaved.txt");
+    const newFormat = path.join(modDir, "gui/zz_policy_unsaved.gui");
+    const defineProbe = path.join(modDir, "events/policy_engine_probe.txt");
+    const locProbe = path.join(modDir, "localization/english/policy_engine_probe_l_english.yml");
+    const defineText = "add = define:NPolicy|VALUE";
+    const locText = 'l_english:\n policy_engine_probe:0 "#PolicyTag #PolicyTransient"';
+    const open = async (file: string, languageId: string, text: string) => {
+      const uri = toUri(file);
+      opened.add(uri);
+      await conn.sendNotification("textDocument/didOpen", {
+        textDocument: { uri, languageId, version: 1, text },
+      });
+    };
+    const close = async (file: string) => {
+      const uri = toUri(file);
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri } });
+      opened.delete(uri);
+    };
+    const change = (file: string, version: number, text: string) =>
+      conn.sendNotification("textDocument/didChange", {
+        textDocument: { uri: toUri(file), version },
+        contentChanges: [{ text }],
+      });
+    const definitionValue = async () => {
+      const result = await conn.sendRequest("textDocument/hover", {
+        textDocument: { uri: toUri(defineProbe) },
+        position: { line: 0, character: defineText.indexOf("VALUE") + 2 },
+      });
+      return JSON.stringify(result);
+    };
+    const tagColor = async () =>
+      JSON.stringify(
+        await conn.sendRequest("textDocument/hover", {
+          textDocument: { uri: toUri(locProbe) },
+          position: { line: 1, character: locText.split("\n")[1].indexOf("#PolicyTag") + 2 },
+        })
+      );
+    const tags = async () => {
+      const result = await conn.sendRequest<CompletionList>("textDocument/completion", {
+        textDocument: { uri: toUri(locProbe) },
+        position: {
+          line: 1,
+          character: locText.split("\n")[1].indexOf("#PolicyTransient") + "#Policy".length,
+        },
+      });
+      return result.items.map((item) => item.label);
+    };
+    const configure = async (indexExclude: string[]) => {
+      const start = statuses.length;
+      await conn.sendNotification(configChangedNotification, {
+        gameId: "ck3",
+        gamePath: null,
+        logsPath: null,
+        modPath: modDir,
+        parentPaths: [parentDir, depDir],
+        workspaceMods: [parentDir],
+        locLanguage: "english",
+        scopeInlayHints: false,
+        diagnosticsIgnore: [],
+        diagnosticsIgnorePatterns: [],
+        diagnosticsVanilla: false,
+        indexExclude,
+      });
+      await waitForIndexBuild(start);
+    };
+    try {
+      await configure(["**/aa_policy_excluded.*"]);
+      await open(defineProbe, "paradox", defineText);
+      await open(locProbe, "paradox-loc", locText);
+      expect(await definitionValue()).toContain("= 10");
+      expect(await tagColor()).toContain("rgb(0, 255, 0)");
+      expect(await tags()).not.toContain("PolicyTransient");
+      await open(excludedDefine, "paradox", define(21));
+      await open(excludedFormat, "paradox-gui", formats("1,0,0", true, true));
+      expect(await definitionValue()).toContain("= 21");
+      const constants = await conn.sendRequest<CompletionList>("textDocument/completion", {
+        textDocument: { uri: toUri(defineProbe) },
+        position: { line: 0, character: defineText.indexOf("VALUE") },
+      });
+      expect(constants.items.map((item) => item.label)).toContain("VALUE");
+      expect(await tagColor()).toContain("rgb(255, 0, 0)");
+      expect(await tags()).toContain("PolicyTransient");
+      await change(excludedDefine, 2, define(22));
+      await change(excludedFormat, 2, formats("0,0,1", true, true));
+      expect(await definitionValue()).toContain("= 22");
+      expect(await tagColor()).toContain("rgb(0, 0, 255)");
+      await open(newDefine, "paradox", define(30));
+      await open(newFormat, "paradox-gui", formats("1,1,1", true));
+      expect(await definitionValue()).toContain("= 30");
+      expect(await tagColor()).toContain("rgb(255, 255, 255)");
+      await change(newDefine, 2, define(31));
+      await change(newFormat, 2, formats("0,0,0", true));
+      expect(await definitionValue()).toContain("= 31");
+      expect(await tagColor()).toContain("rgb(0, 0, 0)");
+      await close(newDefine);
+      await close(newFormat);
+      expect(await definitionValue()).toContain("= 22");
+      expect(await tagColor()).toContain("rgb(0, 0, 255)");
+      await change(excludedFormat, 3, 'window = { name = "policy_plain" }');
+      expect(await tags()).not.toContain("PolicyTransient");
+      expect(await tagColor()).toContain("rgb(0, 255, 0)");
+      await close(excludedDefine);
+      await close(excludedFormat);
+      expect(await definitionValue()).toContain("= 10");
+      const includedDefine = write(modDir, "common/defines/bb_policy_disk.txt", define(40));
+      const includedFormat = write(modDir, "gui/bb_policy_disk.gui", formats("1,0,0", true));
+      await open(includedDefine, "paradox", define(41));
+      await open(includedFormat, "paradox-gui", formats("0,0,1", true));
+      expect(await definitionValue()).toContain("= 41");
+      expect(await tagColor()).toContain("rgb(0, 0, 255)");
+      await close(includedDefine);
+      await close(includedFormat);
+      expect(await definitionValue()).toContain("= 40");
+      expect(await tagColor()).toContain("rgb(255, 0, 0)");
+      const normalGui = path.join(modDir, "gui/policy_plain.gui");
+      const harvests = logMessages.filter((message) => message.includes("harvested defines:")).length;
+      await open(normalGui, "paradox-gui", 'window = { name = "policy_plain" }');
+      await conn.sendRequest("workspace/symbol", { query: "policy_plain" });
+      expect(logMessages.filter((message) => message.includes("harvested defines:")).length).toBe(harvests);
+      await close(normalGui);
+    } finally {
+      for (const uri of opened)
+        await conn.sendNotification("textDocument/didClose", { textDocument: { uri } });
+      for (const file of files) fs.rmSync(file, { force: true });
+      await configure([]);
+    }
+  });
+
   it("serves excluded resource files on demand through bundled LSP features", async () => {
     const file = path.join(modDir, "gfx/particles/policy_wire.particle2");
     const uri = toUri(file);
