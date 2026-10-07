@@ -54,6 +54,8 @@ function normFile(file: string): string {
 }
 
 export class DefinitionIndex {
+  /** A partial index cannot establish absence or support a complete rename. */
+  coverageLimited = false;
   private byName = new Map<string, Definition[]>();
   private byFile = new Map<string, Definition[]>();
   /** Names carrying at least one TRACKED_KIND definition, refcounted so

@@ -1,6 +1,7 @@
 import type { ParadoxSettings } from "@px-lsp/protocol/protocol";
 import { sanitizeCalendar } from "@px-lsp/protocol/calendar";
 import { readTexturePreviewBackground } from "@px-lsp/protocol/texturePreview";
+import { indexingGroups, normalizeIndexExclude } from "@px-lsp/protocol/indexingPolicy";
 
 export function defaultSettings(): ParadoxSettings {
   return {
@@ -12,6 +13,8 @@ export function defaultSettings(): ParadoxSettings {
     locLanguage: "english",
     scopeInlayHints: false,
     indexAssets: true,
+    indexGroups: {},
+    indexExclude: [],
     hoverDetail: "standard",
     completionMode: "minimal",
     diagnosticsIgnore: [],
@@ -42,10 +45,20 @@ export function readSettings(value: unknown): Partial<ParadoxSettings> | undefin
         valid = typeof field === "string";
         break;
       case "parentPaths":
+      case "indexExclude":
       case "workspaceMods":
       case "diagnosticsIgnore":
       case "diagnosticsIgnorePatterns":
         valid = Array.isArray(field) && field.every((item) => typeof item === "string");
+        break;
+      case "indexGroups":
+        valid =
+          isSettingsObject(field) &&
+          Object.entries(field).every(
+            ([group, enabled]) =>
+              indexingGroups.includes(group as (typeof indexingGroups)[number]) &&
+              typeof enabled === "boolean"
+          );
         break;
       case "scopeInlayHints":
       case "indexAssets":
@@ -88,6 +101,7 @@ export function resolveSettings(
 ): ParadoxSettings {
   const settings = { ...defaultSettings(), ...configured };
   settings.calendar = sanitizeCalendar(settings.calendar);
+  settings.indexExclude = normalizeIndexExclude(settings.indexExclude);
   if (!settings.modPath) settings.modPath = settings.workspaceMods?.length ? null : workspaceRoot;
   return settings;
 }

@@ -70,10 +70,10 @@ describe("particle source language", () => {
     const existing = source();
     host.documents = [existing];
     wireLanguageDetection(context(), cfg);
-    expect(existing.languageId).toBe("paradox-ck3");
+    expect(existing.languageId).toBe("paradox-resource");
     const opened = source(path.join(root, "gfx/particles/other.PARTICLE2"), "paradox-vic3");
     await host.onOpen!(opened);
-    expect(opened.languageId).toBe("paradox-ck3");
+    expect(opened.languageId).toBe("paradox-resource");
   });
 
   it("preserves an explicit non-script language", async () => {
@@ -94,7 +94,7 @@ describe("particle source language", () => {
 
   it("adds particle file associations only in a mod workspace and preserves user mappings", async () => {
     await ensureFileAssociations(cfg());
-    expect(host.update.mock.calls[0][1]["*.particle2"]).toBe("paradox-ck3");
+    expect(host.update.mock.calls[0][1]["*.particle2"]).toBe("paradox-resource");
     host.update.mockClear();
     host.associations = { "*.particle2": "plaintext" };
     await ensureFileAssociations(cfg());
@@ -102,5 +102,34 @@ describe("particle source language", () => {
     host.update.mockClear();
     await ensureFileAssociations({ ...cfg(), isCk3Workspace: false });
     expect(host.update).not.toHaveBeenCalled();
+  });
+});
+
+describe("resource language boundary", () => {
+  it("preserves an explicit plaintext association when opening resource text", async () => {
+    host.associations = { "*.shader": "plaintext" };
+    wireLanguageDetection(context(), cfg);
+    await host.onOpen!(source(path.join(root, "gfx/FX/example.shader")));
+    expect(host.setLanguage).not.toHaveBeenCalled();
+  });
+  it("uses shader mode for embedded code, resource mode for music and script mode for graphics/modifier triggers", async () => {
+    wireLanguageDetection(context(), cfg);
+    for (const [relative, expected] of [
+      ["gfx/FX/example.shader", "paradox-shader"],
+      ["gfx/FX/example.fxh", "paradox-shader"],
+      ["music/example.asset", "paradox-resource"],
+      ["gfx/models/example.asset", "paradox-ck3"],
+      ["gfx/portraits/example.modifierpack", "paradox-ck3"],
+      ["map_data/default.map", "paradox-resource"],
+    ]) {
+      const doc = source(path.join(root, relative));
+      await host.onOpen!(doc);
+      expect(doc.languageId).toBe(expected);
+    }
+  });
+  it("leaves unverified profile resource formats unclaimed", async () => {
+    wireLanguageDetection(context(), () => ({ ...cfg(), gameId: "vic3" }));
+    await host.onOpen!(source(path.join(root, "gfx/FX/example.shader")));
+    expect(host.setLanguage).not.toHaveBeenCalled();
   });
 });

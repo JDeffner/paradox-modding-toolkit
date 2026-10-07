@@ -1,0 +1,18 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Paradox Resource",
+  "scopeName": "source.paradox-resource",
+  "patterns": [
+    { "name": "comment.line.number-sign.resource", "match": "#.*$" },
+    {
+      "name": "string.quoted.double.resource",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [{ "name": "constant.character.escape.resource", "match": "\\\\." }]
+    },
+    { "name": "entity.name.tag.resource", "match": "[A-Za-z_][A-Za-z0-9_:.-]*(?=\\s*=)" },
+    { "name": "constant.numeric.resource", "match": "(?<![A-Za-z_])[+-]?[0-9]+(?:\\.[0-9]+)?\\b" },
+    { "name": "punctuation.section.resource", "match": "[{}]" },
+    { "name": "keyword.operator.resource", "match": "=" }
+  ]
+}

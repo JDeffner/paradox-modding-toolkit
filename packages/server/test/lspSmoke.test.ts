@@ -384,6 +384,8 @@ describe.skipIf(!hasServer)("LSP smoke over node IPC (the client's transport)", 
   let guiPanelFile: string;
   let initResult: { serverInfo?: { name: string; version: string } };
   const statuses: StatusPayload[] = [];
+  const logMessages: string[] = [];
+  const diagnosticsByUri = new Map<string, Array<{ code?: string | number }>>();
 
   async function waitForIndexBuild(start: number): Promise<void> {
     // The notification write does not wait for applySettings. A request on the
@@ -444,6 +446,15 @@ describe.skipIf(!hasServer)("LSP smoke over node IPC (the client's transport)", 
     conn.onNotification(statusNotification, (p: StatusPayload) => {
       statuses.push(p);
     });
+    conn.onNotification("window/logMessage", (p: { message: string }) => {
+      logMessages.push(p.message);
+    });
+    conn.onNotification(
+      "textDocument/publishDiagnostics",
+      (p: { uri: string; diagnostics: Array<{ code?: string | number }> }) => {
+        diagnosticsByUri.set(p.uri, p.diagnostics);
+      }
+    );
     conn.onNotification(() => undefined); // swallow diagnostics etc.
     conn.onRequest("window/workDoneProgress/create", () => null);
     conn.listen();
@@ -1034,14 +1045,36 @@ describe.skipIf(!hasServer)("LSP smoke over node IPC (the client's transport)", 
         context: { includeDeclaration: false },
       });
     try {
+      await conn.sendNotification("textDocument/didOpen", {
+        textDocument: { uri: toUri(assetFile), languageId: "paradox", version: 1, text: ASSET_TXT },
+      });
       // Enabled builds the vanilla cache and populates lazy reference results.
       await configure(true);
       expect(await symbols("toggle_asset_")).toHaveLength(3);
       expect(await references()).toHaveLength(4);
       await configure(false);
       expect(await symbols("toggle_asset_")).toHaveLength(0);
+      // Disabling background indexing keeps the current open buffer available.
+      expect(await symbols("smoke_asset_mesh_a")).toHaveLength(1);
+      expect(await references()).toHaveLength(1);
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri: toUri(assetFile) } });
       expect(await symbols("smoke_asset_mesh_a")).toHaveLength(0);
-      expect(await references()).toHaveLength(0);
+      await conn.sendNotification("textDocument/didOpen", {
+        textDocument: {
+          uri: toUri(assetFile),
+          languageId: "paradox",
+          version: 1,
+          text: ASSET_TXT.replaceAll("smoke_asset_mesh_a", "smoke_asset_mesh_buffer"),
+        },
+      });
+      expect(await symbols("smoke_asset_mesh_buffer")).toHaveLength(1);
+      expect(await symbols("smoke_asset_mesh_a")).toHaveLength(0);
+      expect(await references()).toHaveLength(1);
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri: toUri(assetFile) } });
+      expect(await symbols("smoke_asset_mesh_buffer")).toHaveLength(0);
+      await conn.sendNotification("textDocument/didOpen", {
+        textDocument: { uri: toUri(assetFile), languageId: "paradox", version: 1, text: ASSET_TXT },
+      });
       fs.writeFileSync(files[0], 'entity = { name = "toggle_asset_edited" pdxmesh = "smoke_asset_mesh_a" }');
       await conn.sendNotification("workspace/didChangeWatchedFiles", {
         changes: [{ uri: toUri(files[0]), type: 2 }],
@@ -1055,9 +1088,10 @@ describe.skipIf(!hasServer)("LSP smoke over node IPC (the client's transport)", 
       // Now reuse the disabled cache too; enabled definitions must not leak.
       await configure(false);
       expect(await symbols("toggle_asset_")).toHaveLength(0);
-      expect(await references()).toHaveLength(0);
+      expect(await references()).toHaveLength(1);
       expect(await symbols("my_smoke_effect")).toHaveLength(1);
     } finally {
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri: toUri(assetFile) } });
       for (const file of files) fs.unlinkSync(file);
       await configure(undefined, null);
     }
@@ -2248,6 +2282,325 @@ describe.skipIf(!hasServer)("LSP smoke over node IPC (the client's transport)", 
     const applied = text.slice(0, edit!.start) + edit!.newText + text.slice(edit!.end);
     expect(applied).toContain("position = { 55 -5 }");
     expect(applied).toContain("size = { 40 40 }");
+  });
+  it("serves excluded resource files on demand through bundled LSP features", async () => {
+    const file = path.join(modDir, "gfx/particles/policy_wire.particle2");
+    const uri = toUri(file);
+    const target = path.join(modDir, "gfx/policy_wire.dds");
+    const text = 'node = {\n max_particles = 5\n texture_file = "gfx/policy_wire.dds"\n}\n';
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, "disk_only = {}\n");
+    fs.writeFileSync(target, "");
+    const configure = async (indexExclude: string[]) => {
+      const start = statuses.length;
+      await conn.sendNotification(configChangedNotification, {
+        gameId: "ck3",
+        gamePath: null,
+        logsPath: null,
+        modPath: modDir,
+        parentPaths: [parentDir, depDir],
+        workspaceMods: [parentDir],
+        locLanguage: "english",
+        scopeInlayHints: false,
+        diagnosticsIgnore: [],
+        diagnosticsIgnorePatterns: [],
+        diagnosticsVanilla: false,
+        indexExclude,
+      });
+      await waitForIndexBuild(start);
+    };
+    try {
+      await configure(["gfx/particles/policy_wire.particle2"]);
+      await conn.sendNotification("textDocument/didOpen", {
+        textDocument: { uri, languageId: "paradox-resource", version: 1, text },
+      });
+      const completion = await conn.sendRequest<CompletionList>("textDocument/completion", {
+        textDocument: { uri },
+        position: { line: 1, character: 3 },
+      });
+      expect(completion.items.map((item) => item.label)).toContain("max_particles");
+      expect(completion.items.map((item) => item.label)).not.toContain("add_gold");
+      const position = { line: 2, character: 23 };
+      const definition = await conn.sendRequest<Location[]>("textDocument/definition", {
+        textDocument: { uri },
+        position,
+      });
+      expect(definition.map((location) => location.uri)).toEqual([URI.file(target).toString()]);
+      const links = await conn.sendRequest<Array<{ target: string }>>("textDocument/documentLink", {
+        textDocument: { uri },
+      });
+      expect(links.map((link) => link.target)).toEqual([URI.file(target).toString()]);
+      const symbols = await conn.sendRequest<Array<{ name: string }>>("textDocument/documentSymbol", {
+        textDocument: { uri },
+      });
+      expect(symbols.map((symbol) => symbol.name)).toEqual(["node"]);
+      expect(await conn.sendRequest("textDocument/foldingRange", { textDocument: { uri } })).not.toEqual([]);
+      expect(await conn.sendRequest("workspace/symbol", { query: "disk_only" })).toEqual([]);
+      expect(await conn.sendRequest("workspace/symbol", { query: "policy_wire" })).toEqual([]);
+      await conn.sendNotification("textDocument/didChange", {
+        textDocument: { uri, version: 2 },
+        contentChanges: [{ text: 'texture_file = "gfx/policy_wi"' }],
+      });
+      const paths = await conn.sendRequest<CompletionList>("textDocument/completion", {
+        textDocument: { uri },
+        position: { line: 0, character: 28 },
+      });
+      expect(paths.items.find((item) => item.label === "policy_wire.dds")?.textEdit).toMatchObject({
+        newText: "policy_wire.dds",
+      });
+    } finally {
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri } });
+      fs.rmSync(file, { force: true });
+      fs.rmSync(target, { force: true });
+      await configure([]);
+    }
+  });
+
+  it("opens mixed shaders with links, outlines and folds without Jomini diagnostics or formatting", async () => {
+    const file = path.join(modDir, "gfx/FX/policy_wire.shader");
+    const include = path.join(modDir, "gfx/FX/policy_wire.fxh");
+    const uri = toUri(file);
+    fs.mkdirSync(path.dirname(include), { recursive: true });
+    fs.writeFileSync(include, "float4 helper() { return 0; }\n");
+    const text =
+      'Includes = { "policy_wire.fxh" }\nPixelShader = {\n Code [[\n float4 Main(float2 uv) {\n // } Fake {\n return float4(uv, 0, 1);\n }\n ]]\n}\nEffect Standard {\n PixelShader = "Main"\n}\n/* Effect Fake { } */';
+    try {
+      await conn.sendNotification("textDocument/didOpen", {
+        textDocument: { uri, languageId: "paradox-shader", version: 1, text },
+      });
+      const symbols = await conn.sendRequest<Array<{ name: string }>>("textDocument/documentSymbol", {
+        textDocument: { uri },
+      });
+      expect(symbols.map((symbol) => symbol.name)).toEqual(["Includes", "PixelShader", "Main", "Standard"]);
+      expect(diagnosticsByUri.get(uri) ?? []).toEqual([]);
+      const folds = await conn.sendRequest<unknown[]>("textDocument/foldingRange", { textDocument: { uri } });
+      expect(folds.length).toBeGreaterThan(1);
+      expect(
+        await conn.sendRequest("textDocument/formatting", {
+          textDocument: { uri },
+          options: { tabSize: 2, insertSpaces: true },
+        })
+      ).toEqual([]);
+      const links = await conn.sendRequest<Array<{ target: string }>>("textDocument/documentLink", {
+        textDocument: { uri },
+      });
+      expect(links.map((link) => link.target)).toEqual([URI.file(include).toString()]);
+      const definition = await conn.sendRequest<Location[]>("textDocument/definition", {
+        textDocument: { uri },
+        position: { line: 0, character: 20 },
+      });
+      expect(definition.map((location) => location.uri)).toEqual([URI.file(include).toString()]);
+    } finally {
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri } });
+      fs.rmSync(include, { force: true });
+    }
+  });
+
+  it("returns honest empty resource and shader features for an unsupported GameProfile", async () => {
+    const shader = toUri(path.join(modDir, "gfx/FX/policy_unsupported.shader"));
+    const resource = toUri(path.join(modDir, "gfx/particles/policy_unsupported.particle2"));
+    const configure = async (gameId: string) => {
+      const start = statuses.length;
+      await conn.sendNotification(configChangedNotification, {
+        gameId,
+        gamePath: null,
+        logsPath: null,
+        modPath: modDir,
+        parentPaths: [parentDir, depDir],
+        workspaceMods: [parentDir],
+        locLanguage: "english",
+        scopeInlayHints: false,
+        diagnosticsIgnore: [],
+        diagnosticsIgnorePatterns: [],
+        diagnosticsVanilla: false,
+      });
+      await waitForIndexBuild(start);
+    };
+    try {
+      await configure("vic3");
+      for (const [uri, languageId, text] of [
+        [shader, "paradox-shader", 'Effect Standard {\n file = "gfx/policy_wire.dds"\n}'],
+        [resource, "paradox-resource", "node = {\n max_particles = 5\n}\n"],
+      ]) {
+        await conn.sendNotification("textDocument/didOpen", {
+          textDocument: { uri, languageId, version: 1, text },
+        });
+        const completion = await conn.sendRequest<CompletionList>("textDocument/completion", {
+          textDocument: { uri },
+          position: { line: 1, character: 3 },
+        });
+        expect(completion.items).toEqual([]);
+        for (const method of [
+          "textDocument/documentSymbol",
+          "textDocument/foldingRange",
+          "textDocument/documentLink",
+        ]) {
+          expect(await conn.sendRequest(method, { textDocument: { uri } })).toEqual([]);
+        }
+        expect(
+          await conn.sendRequest("textDocument/definition", {
+            textDocument: { uri },
+            position: { line: 0, character: 2 },
+          })
+        ).toEqual([]);
+        expect(
+          await conn.sendRequest("textDocument/formatting", {
+            textDocument: { uri },
+            options: { tabSize: 2, insertSpaces: true },
+          })
+        ).toEqual([]);
+      }
+    } finally {
+      for (const uri of [shader, resource])
+        await conn.sendNotification("textDocument/didClose", { textDocument: { uri } });
+      await configure("ck3");
+    }
+  });
+
+  it("keeps excluded open buffers transient, reports coverage and refreshes configuration", async () => {
+    const file = path.join(modDir, "common/scripted_effects/policy_excluded.txt");
+    const uri = toUri(file);
+    fs.writeFileSync(file, "policy_disk_effect = {}\n");
+    const baseSettings = {
+      gamePath: null,
+      logsPath: null,
+      modPath: modDir,
+      parentPaths: [parentDir, depDir],
+      workspaceMods: [parentDir],
+      locLanguage: "english",
+      scopeInlayHints: false,
+      diagnosticsIgnore: [],
+      diagnosticsIgnorePatterns: [],
+      diagnosticsVanilla: false,
+    };
+    const symbols = (query: string) =>
+      conn.sendRequest<Array<{ name: string }>>("workspace/symbol", { query });
+    const configure = async (extra: object) => {
+      const start = statuses.length;
+      await conn.sendNotification(configChangedNotification, { ...baseSettings, ...extra });
+      await waitForIndexBuild(start);
+    };
+    let restored = false;
+    try {
+      await configure({ indexExclude: ["**/policy_excluded.txt"] });
+      expect(statuses.at(-1)?.indexCoverage).toBe("limited");
+      expect(statuses.at(-1)?.indexCoverageMessage).toContain("References and workspace symbols");
+      expect(logMessages.some((message) => message.includes("Limited workspace index"))).toBe(true);
+      expect(await symbols("policy_disk_effect")).toEqual([]);
+      await conn.sendNotification(modFileChangedNotification, { fsPath: file });
+      expect(await symbols("policy_disk_effect")).toEqual([]);
+      await conn.sendNotification("textDocument/didOpen", {
+        textDocument: {
+          uri,
+          languageId: "paradox",
+          version: 1,
+          text: "policy_buffer_effect = {\n policy_buffer_effect = yes\n}\nbroken = {",
+        },
+      });
+      expect(
+        (await symbols("policy_buffer_effect")).some((symbol) => symbol.name === "policy_buffer_effect")
+      ).toBe(true);
+      expect(await symbols("policy_disk_effect")).toEqual([]);
+      await expect.poll(() => diagnosticsByUri.get(uri)?.length ?? 0).toBeGreaterThan(0);
+      await expect(
+        conn.sendRequest("textDocument/rename", {
+          textDocument: { uri },
+          position: { line: 0, character: 4 },
+          newName: "new_effect",
+        })
+      ).rejects.toThrow("complete index");
+      const refs = await conn.sendRequest<Location[]>("textDocument/references", {
+        textDocument: { uri },
+        position: { line: 0, character: 4 },
+        context: { includeDeclaration: false },
+      });
+      expect(refs.some((ref) => ref.range.start.line === 1)).toBe(true);
+      await conn.sendNotification("textDocument/didChange", {
+        textDocument: { uri, version: 2 },
+        contentChanges: [{ text: "policy_changed_effect = {}\n" }],
+      });
+      expect(
+        (await symbols("policy_changed_effect")).some((symbol) => symbol.name === "policy_changed_effect")
+      ).toBe(true);
+      expect(await symbols("policy_buffer_effect")).toEqual([]);
+      await configure({ indexGroups: { script: false } });
+      expect(
+        (await symbols("policy_changed_effect")).some((symbol) => symbol.name === "policy_changed_effect")
+      ).toBe(true);
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri } });
+      expect(await symbols("policy_changed_effect")).toEqual([]);
+      expect(await symbols("policy_disk_effect")).toEqual([]);
+      await configure({});
+      restored = true;
+      expect(statuses.at(-1)?.indexCoverage).toBe("full");
+      expect(
+        (await symbols("policy_disk_effect")).some((symbol) => symbol.name === "policy_disk_effect")
+      ).toBe(true);
+    } finally {
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri } });
+      fs.rmSync(file, { force: true });
+      await conn.sendNotification(modFileChangedNotification, { fsPath: file });
+      if (!restored) await configure({});
+      await conn.sendRequest(indexStatsRequest);
+    }
+  });
+
+  it("preserves read-only vanilla ownership and unsaved references for excluded open files", async () => {
+    const vanillaDir = fs.mkdtempSync(path.join(process.cwd(), ".local/testing/index-vanilla-"));
+    const file = path.join(vanillaDir, "common/scripted_effects/policy_vanilla.txt");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, "policy_vanilla_disk = { my_smoke_effect = yes }\n");
+    const uri = toUri(file);
+    const restore = {
+      gamePath: null,
+      logsPath: null,
+      modPath: modDir,
+      parentPaths: [parentDir, depDir],
+      workspaceMods: [parentDir],
+      locLanguage: "english",
+      scopeInlayHints: false,
+      diagnosticsIgnore: [],
+      diagnosticsIgnorePatterns: [],
+      diagnosticsVanilla: false,
+    };
+    const configure = async (settings: object) => {
+      const start = statuses.length;
+      await conn.sendNotification(configChangedNotification, settings);
+      await waitForIndexBuild(start);
+    };
+    try {
+      await configure({ ...restore, gamePath: vanillaDir, indexExclude: ["**/policy_vanilla.txt"] });
+      await conn.sendNotification("textDocument/didOpen", {
+        textDocument: {
+          uri,
+          languageId: "paradox",
+          version: 1,
+          text: "policy_vanilla_buffer = {\n policy_vanilla_buffer = yes\n}",
+        },
+      });
+      const hover = await conn.sendRequest<Hover>("textDocument/hover", {
+        textDocument: { uri },
+        position: { line: 0, character: 4 },
+      });
+      expect(JSON.stringify(hover)).toContain("vanilla");
+      const refs = await conn.sendRequest<Location[]>("textDocument/references", {
+        textDocument: { uri },
+        position: { line: 0, character: 4 },
+        context: { includeDeclaration: false },
+      });
+      expect(
+        refs.filter(
+          (ref) => decodeURIComponent(ref.uri).toLowerCase() === decodeURIComponent(uri).toLowerCase()
+        )
+      ).toHaveLength(1);
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri } });
+      expect(await conn.sendRequest("workspace/symbol", { query: "policy_vanilla_buffer" })).toEqual([]);
+      expect(await conn.sendRequest("workspace/symbol", { query: "policy_vanilla_disk" })).toEqual([]);
+    } finally {
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri } });
+      await configure(restore);
+      fs.rmSync(vanillaDir, { recursive: true, force: true });
+    }
   });
 });
 

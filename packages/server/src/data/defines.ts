@@ -50,13 +50,21 @@ export class DefinesIndex {
   private ns = new Map<string, Map<string, DefineEntry[]>>();
 
   /** Harvest one root's `common/defines` tree at the given layer. */
-  addLayer(root: string, layer: DefineLayer): void {
+  addLayer(
+    root: string,
+    layer: DefineLayer,
+    includeFile?: (file: string) => boolean,
+    readText?: (file: string) => string | null
+  ): void {
     const files: string[] = [];
     walkDir(path.join(root, "common", "defines"), ".txt", files);
     for (const file of files.sort()) {
+      if (includeFile && !includeFile(file)) continue;
       let text: string;
       try {
-        text = fs.readFileSync(file, "utf8").replace(/^﻿/, "");
+        const content = readText ? readText(file) : fs.readFileSync(file, "utf8");
+        if (content === null) continue;
+        text = content.replace(/^﻿/, "");
       } catch {
         continue;
       }

@@ -19,6 +19,18 @@
 /** Generic id plus one per game. The manifest guard test keeps this in sync. */
 export const PARADOX_SCRIPT_LANGS = ["paradox", "paradox-ck3", "paradox-vic3", "paradox-eu5"];
 
+export const PARADOX_RESOURCE_LANGS = ["paradox-resource", "paradox-shader"];
+
+/** File modes use verified profile extensions. Graphics assets and modifier
+ * packs keep script mode for their existing definition/trigger providers. */
+export function resourceLangFor(file: string, extensions: readonly string[]): string | null {
+  const lower = file.toLowerCase().replace(/\\/g, "/");
+  const extension = /\.[^./]+$/.exec(lower)?.[0];
+  if (!extension || !extensions.includes(extension)) return null;
+  if (extension === ".modifierpack" || (extension === ".asset" && lower.includes("/gfx/"))) return null;
+  return extension === ".shader" || extension === ".fxh" ? "paradox-shader" : "paradox-resource";
+}
+
 /** Whether `id` is one of our script languages (not loc / gui / mod / info). */
 export function isScriptLang(id: string): boolean {
   return PARADOX_SCRIPT_LANGS.includes(id);

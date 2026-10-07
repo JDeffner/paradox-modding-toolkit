@@ -28,6 +28,11 @@ import { expectedKindsAt } from "../features/symbolResolution";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { URI } from "vscode-uri";
 import { evictParse } from "../parseCache";
+import {
+  normalizeIndexingPolicy,
+  shouldIndexFile,
+  type IndexingPolicy,
+} from "@px-lsp/protocol/indexingPolicy";
 
 export interface LazyRefRoot {
   root: string;
@@ -51,6 +56,8 @@ const yieldNow = () => new Promise<void>((resolve) => setImmediate(resolve));
 export class LazyReferenceScanner {
   private roots: LazyRefRoot[] = [];
   private indexAssets = true;
+  private policy = normalizeIndexingPolicy({});
+  private isOpenFile?: (file: string) => boolean;
   private isEngineToken?: (name: string) => boolean;
   private fileLists = new Map<string, string[]>();
   private cache = new Map<string, Promise<Reference[]>>();
@@ -62,11 +69,15 @@ export class LazyReferenceScanner {
     roots: LazyRefRoot[],
     isEngineToken?: (name: string) => boolean,
     indexAssets = true,
-    schema: SchemaData = loadSchema(null)
+    schema: SchemaData = loadSchema(null),
+    policy: IndexingPolicy = normalizeIndexingPolicy({ indexAssets }),
+    isOpenFile?: (file: string) => boolean
   ): void {
     this.roots = roots;
     this.indexAssets = indexAssets;
     this.schema = schema;
+    this.policy = policy;
+    this.isOpenFile = isOpenFile;
     this.generation++;
     this.isEngineToken = isEngineToken;
     this.fileLists.clear();
@@ -128,6 +139,7 @@ export class LazyReferenceScanner {
           files.push(...listFiles(path.join(root, entry.path), entry.ext));
         }
       }
+      files = files.filter((file) => shouldIndexFile(this.policy, path.relative(root, file)));
       this.fileLists.set(root, files);
     }
     return files;
@@ -140,6 +152,8 @@ export class LazyReferenceScanner {
       const files = this.filesOf(root);
       for (let i = 0; i < files.length; i += BATCH) {
         for (const file of files.slice(i, i + BATCH)) {
+          // Open buffers already supply their current references to the index.
+          if (this.isOpenFile?.(file)) continue;
           let content: string;
           try {
             content = fs.readFileSync(file, "utf8");

@@ -63,7 +63,27 @@ export interface ScaffoldTemplate {
  * the knowledge tables so clients (the VSCode extension) can import a game's
  * meta without pulling the bundled schema/data into their bundle.
  */
+export interface FileToolsProfile {
+  /** Text extensions verified in the installed corpus, opened on demand. */
+  textExtensions: string[];
+  particle: boolean;
+  modifierAnimationFields: Record<string, string>;
+  map: {
+    configPaths: string[];
+    csvRoles: Record<string, { columns: string[]; header: boolean; sentinelId: number; defaults?: string[] }>;
+    definitionPath: string;
+    adjacencyPath: string;
+    provincesPath: string;
+    packedHeightmapPath: string;
+    sourceHeightmapPath: string;
+    layers: { label: string; path: string; configKey?: string }[];
+    adjacencyTypes: string[];
+  } | null;
+}
+
 export interface GameMeta {
+  /** Verified file editor capabilities. Null means the corpus was not verified. */
+  fileTools: FileToolsProfile | null;
   /** Binary mesh preview verified against this game's installed asset corpus. */
   meshPreview: boolean;
   /** Stable id used on the wire (settings.gameId) and for data/<id>/ bundles. */

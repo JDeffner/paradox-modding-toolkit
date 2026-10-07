@@ -43,6 +43,11 @@ function targetAt(
   position: Position,
   schema: SchemaData
 ): RenameTarget {
+  if (data.index.coverageLimited)
+    throw new ResponseError(
+      0,
+      "Workspace rename requires a complete index. Enable all background parsing groups and remove exclusions first."
+    );
   const lineText = getLineText(document, position.line);
   const range = wordRangeAt(lineText, position.character);
   if (!range) throw new ResponseError(0, "No renameable name at the cursor.");

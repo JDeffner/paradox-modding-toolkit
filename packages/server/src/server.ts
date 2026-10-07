@@ -24,6 +24,17 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { createHash } from "crypto";
+import {
+  isShaderDocument,
+  isResourceDocument,
+  provideResourceCompletion,
+  provideResourceDefinition,
+  provideResourceHover,
+  provideResourceLinks,
+  provideResourceSymbols,
+  provideResourceFolding,
+  provideResourceFormatting,
+} from "./features/resourceLanguage";
 // Named import: the bundler inlines just the version string (not the whole
 // manifest), and the same source works when tests import from src.
 import { version as SERVER_VERSION } from "../package.json";
@@ -169,6 +180,13 @@ import { extractDefinitions } from "./index/extract";
 import { extractReferences } from "./index/references";
 import { scanModRootFused } from "./index/fusedScan";
 import { LazyReferenceScanner, type LazyRefRoot } from "./index/lazyRefs";
+import {
+  normalizeIndexingPolicy,
+  shouldIndexFile,
+  indexingGroupForExtension,
+  isIndexCoverageLimited,
+  indexCoverageMessage,
+} from "@px-lsp/protocol/indexingPolicy";
 import { ModOriginResolver } from "./index/modOrigin";
 import { loadSchema, type SchemaData } from "./schema/loader";
 import { VARIABLE_KINDS } from "./games/jomini/variables";
@@ -325,6 +343,7 @@ let scanGeneration = 0;
 let schema: SchemaData = loadSchema(null);
 /** Index selection is separate from the schema used by open-file features. */
 let indexSchema: SchemaData = schema;
+let indexingPolicy = normalizeIndexingPolicy({});
 /** namespace declarations per mod file, folded into data.modNamespaces. */
 const namespacesByFile = new Map<string, string[]>();
 
@@ -359,7 +378,9 @@ function refreshLazyRefs(): void {
     source: "parent" as const,
   }));
   if (settings.gamePath) roots.push({ root: settings.gamePath, source: "vanilla" });
-  lazyRefs.setRoots(roots, isEngineToken, settings.indexAssets !== false, schema);
+  lazyRefs.setRoots(roots, isEngineToken, settings.indexAssets !== false, schema, indexingPolicy, (file) =>
+    documents.all().some((doc) => doc.uri.startsWith("file:") && matchesSourceFile(file, doc.uri))
+  );
 }
 
 /** Bundled frequency tables: completion ranks with them, the Examples Wiki
@@ -771,6 +792,8 @@ function sendStatus(): StatusPayload {
   // so its own cost is part of the trace (§A2).
   const total = perfSpan("sendStatus stats()", () => data.index.stats().total);
   const payload: StatusPayload = {
+    indexCoverage: data.index.coverageLimited ? "limited" : "full",
+    indexCoverageMessage: indexCoverageMessage(indexingPolicy),
     tokens: data.tokens.length,
     tokensFromScriptDocs,
     tokensFromBundledDumps,
@@ -795,8 +818,8 @@ function sendStatus(): StatusPayload {
       : "bundled";
   const line = `status: ${payload.tokens} tokens (${source}), ${
     payload.definitions
-  } definitions${payload.indexing ? ", indexing…" : ""}`;
-  const key = `${payload.indexing}|${payload.tokens === 0}|${payload.definitions === 0}`;
+  } definitions${payload.indexing ? ", indexing…" : ""}${payload.indexCoverageMessage ? `; ${payload.indexCoverageMessage}` : ""}`;
+  const key = `${payload.indexing}|${payload.tokens === 0}|${payload.definitions === 0}|${payload.indexCoverageMessage ?? ""}`;
   if (key !== lastLoggedStatus) {
     lastLoggedStatus = key;
     log(line);
@@ -1014,20 +1037,27 @@ function harvestEngineData(): void {
   // engine + game + dependency parents so mod definitions win.
   const parentLayerRoots = dependencyParentRoots();
   const modLayerRoots = [...(settings.modPath ? [settings.modPath] : []), ...workspaceModRoots()];
+  const include = (root: string) => (file: string) =>
+    shouldIndexFile(indexingPolicy, path.relative(root, file));
+  const read = (file: string) =>
+    documents
+      .all()
+      .find((doc) => doc.uri.startsWith("file:") && matchesSourceFile(file, doc.uri))
+      ?.getText() ?? readFileStripBom(file);
   const defines = new DefinesIndex();
-  for (const root of engineRoots()) defines.addLayer(root, "jomini");
-  if (settings.gamePath) defines.addLayer(settings.gamePath, "game");
-  for (const root of parentLayerRoots) defines.addLayer(root, "parent");
-  for (const root of modLayerRoots) defines.addLayer(root, "mod");
+  for (const root of engineRoots()) defines.addLayer(root, "jomini", include(root), read);
+  if (settings.gamePath) defines.addLayer(settings.gamePath, "game", include(settings.gamePath), read);
+  for (const root of parentLayerRoots) defines.addLayer(root, "parent", include(root), read);
+  for (const root of modLayerRoots) defines.addLayer(root, "mod", include(root), read);
   data.defines = defines;
   const tDef = Date.now() - t0;
 
   const t1 = Date.now();
   const textFormatting = new TextFormattingIndex();
-  for (const root of engineRoots()) textFormatting.addLayer(root, "jomini");
-  if (settings.gamePath) textFormatting.addLayer(settings.gamePath, "game");
-  for (const root of parentLayerRoots) textFormatting.addLayer(root, "parent");
-  for (const root of modLayerRoots) textFormatting.addLayer(root, "mod");
+  for (const root of engineRoots()) textFormatting.addLayer(root, "jomini", include(root), read);
+  if (settings.gamePath) textFormatting.addLayer(settings.gamePath, "game", include(settings.gamePath), read);
+  for (const root of parentLayerRoots) textFormatting.addLayer(root, "parent", include(root), read);
+  for (const root of modLayerRoots) textFormatting.addLayer(root, "mod", include(root), read);
   data.textFormatting = textFormatting;
   log(
     `harvested defines: ${defines.count} constants (${tDef}ms), ` +
@@ -1110,7 +1140,7 @@ async function scanRootChunked(
         if (generation !== scanGeneration) return null; // superseded
         await yieldNow();
       } else {
-        files.push(file);
+        if (shouldIndexFile(indexingPolicy, path.relative(root, file))) files.push(file);
       }
     }
     if (entry.kind === "loc_key") {
@@ -1159,6 +1189,7 @@ async function scanModRootBoth(root: string, generation: number): Promise<number
   const t0 = Date.now();
   const result = await scanModRootFused(root, {
     schema: indexSchema,
+    includeFile: (file) => shouldIndexFile(indexingPolicy, path.relative(root, file)),
     // Both callers are workspace mods; dependency parents never reach here.
     source: "mod",
     locLanguage: settings.locLanguage,
@@ -1227,16 +1258,21 @@ async function buildIndex(): Promise<void> {
   calendarByRoot.clear();
   refreshProjectPolicies();
   schema = loadSchema([...(settings.modPath ? [settings.modPath] : []), ...workspaceModRoots()], log);
-  indexSchema =
-    settings.indexAssets === false
-      ? { ...schema, entries: schema.entries.filter((e) => e.ext?.toLowerCase() !== ".asset") }
-      : schema;
+  indexingPolicy = normalizeIndexingPolicy(settings);
+  indexSchema = {
+    ...schema,
+    entries: schema.entries.filter((entry) => {
+      const group = indexingGroupForExtension(entry.ext ?? ".txt");
+      return group !== undefined && indexingPolicy.groups[group];
+    }),
+  };
   data.completableKinds = new Set([
     ...schema.entries.filter((e) => e.completable !== false).flatMap(definitionKinds),
     "saved_scope",
     ...VARIABLE_KINDS,
   ]);
   data.index = new DefinitionIndex();
+  data.index.coverageLimited = isIndexCoverageLimited(indexingPolicy);
   // The shared identifiers of the index we are replacing die with it (§C2).
   resetInternTable();
   data.refIndex.clear();
@@ -1289,7 +1325,7 @@ async function buildIndex(): Promise<void> {
       const gamePath = settings.gamePath;
       const t0 = Date.now();
       const version = detectGameVersion(gamePath);
-      const cacheIdentity = createIndexCacheIdentity(gamePath, indexSchema.entries);
+      const cacheIdentity = createIndexCacheIdentity(gamePath, indexSchema.entries, indexingPolicy);
       const cacheFile = path.join(
         storageDir,
         `vanillaIndex${activeProfile().cacheSuffix}-${settings.locLanguage}${settings.indexAssets === false ? "-no-assets" : ""}-${indexCacheKey(cacheIdentity)}.json`
@@ -1404,23 +1440,46 @@ function rescanModFile(fsPath: string): void {
   // already published by the disk index for consumers that retain source paths.
   fsPath = data.index.inFile(fsPath)[0]?.file ?? fsPath;
   const lower = fsPath.toLowerCase();
-  if (settings.indexAssets === false && lower.endsWith(".asset")) return;
   const wsRoot = workspaceRootOf(fsPath);
-  const parentRoot = wsRoot ? null : parentRoots().find((r) => lower.startsWith(r.toLowerCase()));
-  if (!wsRoot && !parentRoot) return;
-  const root = wsRoot ?? parentRoot!;
-  const source = wsRoot ? ("mod" as const) : ("parent" as const);
+  const contains = (root: string) => {
+    const relative = path.relative(root, fsPath);
+    return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+  };
+  const parentRoot = wsRoot ? null : parentRoots().find(contains);
+  const vanillaRoot =
+    wsRoot || parentRoot
+      ? null
+      : [...engineRoots(), ...(settings.gamePath ? [settings.gamePath] : [])].find(contains);
+  if (!wsRoot && !parentRoot && !vanillaRoot) return;
+  const root = wsRoot ?? parentRoot ?? vanillaRoot!;
+  const source = wsRoot ? ("mod" as const) : parentRoot ? ("parent" as const) : ("vanilla" as const);
+  const open = documents
+    .all()
+    .find((doc) => doc.uri.startsWith("file:") && matchesSourceFile(fsPath, doc.uri));
+  // Excluded open files are transient. Closing removes their definitions and
+  // references without reading the excluded disk file.
+  if (!open && !shouldIndexFile(indexingPolicy, path.relative(root, fsPath))) {
+    rescanDigests.delete(lower);
+    const changed = data.index.inFile(fsPath).length > 0 || data.refIndex.inFile(fsPath).length > 0;
+    data.index.removeFile(fsPath);
+    data.refIndex.removeFile(fsPath);
+    namespacesByFile.delete(lower);
+    rebuildModNamespaces();
+    if (changed) indexChanged(`closed excluded file ${path.basename(fsPath)}`);
+    return;
+  }
 
   const entry = classifyFile(root, fsPath, schema.entries);
   const isScript = lower.endsWith(".txt") || entry?.extraction === "named-block";
   if (!entry && !isScript) return;
-  if (entry?.kind === "loc_key" && !isWantedLocFile(path.relative(root, fsPath), settings.locLanguage))
+  if (
+    !open &&
+    entry?.kind === "loc_key" &&
+    !isWantedLocFile(path.relative(root, fsPath), settings.locLanguage)
+  )
     return;
 
   const tParse = Date.now();
-  const open = documents
-    .all()
-    .find((doc) => doc.uri.startsWith("file:") && matchesSourceFile(fsPath, doc.uri));
   const content = open
     ? open.getText().replace(/^\uFEFF/, "")
     : fs.existsSync(fsPath)
@@ -1444,10 +1503,10 @@ function rescanModFile(fsPath: string): void {
   // References and namespaces are tracked for every workspace mod (matching
   // buildIndex); read-only dependency parents stay definition-only.
   const isWorkspaceMod = wsRoot !== null;
-  if (isWorkspaceMod && isScript) {
+  if (isScript) {
     perfSpan("rescan refs remove", () => data.refIndex.removeFile(fsPath));
     namespacesByFile.delete(fsPath.toLowerCase());
-    if (content !== null) {
+    if (content !== null && (isWorkspaceMod || open)) {
       const extracted = perfSpan("rescan refs extract", () =>
         extractReferences(content, fsPath, source, schema, isEngineToken)
       );
@@ -1455,7 +1514,8 @@ function rescanModFile(fsPath: string): void {
         data.refIndex.addAll(extracted.references);
         data.index.addAll(extracted.implicitDefs);
       });
-      if (extracted.namespaces.length > 0) namespacesByFile.set(fsPath.toLowerCase(), extracted.namespaces);
+      if (isWorkspaceMod && extracted.namespaces.length > 0)
+        namespacesByFile.set(fsPath.toLowerCase(), extracted.namespaces);
     }
     perfSpan("rescan namespaces", () => rebuildModNamespaces());
   }
@@ -1554,6 +1614,7 @@ connection.onInitialize((params: InitializeParams): InitializeResult => {
       inlayHintProvider: true,
       documentSymbolProvider: true,
       foldingRangeProvider: true,
+      documentLinkProvider: { resolveProvider: false },
       colorProvider: true,
       referencesProvider: true,
       documentFormattingProvider: true,
@@ -1643,7 +1704,9 @@ function applySettings(incoming: Partial<ParadoxSettings>, replace: boolean): vo
     JSON.stringify(newSettings.diagnosticsIgnorePatterns) !==
       JSON.stringify(settings.diagnosticsIgnorePatterns) ||
     newSettings.diagnosticsVanilla !== settings.diagnosticsVanilla;
-  const assetIndexChanged = (newSettings.indexAssets !== false) !== (settings.indexAssets !== false);
+  const indexPolicyChanged =
+    JSON.stringify(normalizeIndexingPolicy(newSettings)) !==
+    JSON.stringify(normalizeIndexingPolicy(settings));
   settings = newSettings;
   setHoverDetail(settings.hoverDetail ?? "standard");
   completion.setSettings(settings);
@@ -1653,8 +1716,8 @@ function applySettings(incoming: Partial<ParadoxSettings>, replace: boolean): vo
     clearPathCaches();
     loadDocs(false);
     startIndexBuild("paths changed");
-  } else if (assetIndexChanged) {
-    startIndexBuild("asset indexing changed");
+  } else if (indexPolicyChanged) {
+    startIndexBuild("background parsing settings changed");
   }
   // Index-dependent diagnostics wait for the completed build; suppression-only updates stay immediate.
   if (diagChanged && !indexing) {
@@ -1755,6 +1818,16 @@ function indexRead<T>(label: string, fn: () => T): T {
   return perfSpan(label, fn);
 }
 
+function backgroundFileAllowed(file: string): boolean {
+  const roots = [
+    ...(settings.modPath ? [settings.modPath] : []),
+    ...parentRoots(),
+    ...engineRoots(),
+    ...(settings.gamePath ? [settings.gamePath] : []),
+  ];
+  return roots.some((root) => shouldIndexFile(indexingPolicy, path.relative(root, file)));
+}
+
 function mentionsTextFormatting(fsPath: string): boolean {
   try {
     return fs.readFileSync(fsPath, "utf8").includes("textformatting");
@@ -1774,8 +1847,8 @@ function applyModFileChange(fsPath: string): void {
   // changed. Not on every .gui: the harvest reads only those out of gui/, and
   // autosave fires this after every GUI editor gesture.
   if (
-    lower.replace(/\\/g, "/").includes("common/defines/") ||
-    (lower.endsWith(".gui") && mentionsTextFormatting(fsPath))
+    (backgroundFileAllowed(fsPath) && lower.replace(/\\/g, "/").includes("common/defines/")) ||
+    (lower.endsWith(".gui") && backgroundFileAllowed(fsPath) && mentionsTextFormatting(fsPath))
   )
     harvestEngineData();
 }
@@ -2204,6 +2277,8 @@ connection.onCompletion((params) =>
   indexRead(`completion ${perfName(params.textDocument.uri)}`, () => {
     const doc = documents.get(params.textDocument.uri);
     if (!doc) return [];
+    if (isShaderDocument(doc) || isResourceDocument(doc))
+      return provideResourceCompletion(doc, params.position, settings);
     // After `@`, only the file's own constants can follow: script and gui alike.
     if (declaresConstants(doc.languageId)) {
       const constants = provideConstantCompletion(doc, params.position);
@@ -2242,6 +2317,8 @@ connection.onHover((params) =>
   indexRead(`hover ${perfName(params.textDocument.uri)}`, () => {
     const doc = documents.get(params.textDocument.uri);
     if (!doc) return null;
+    if (isShaderDocument(doc) || isResourceDocument(doc))
+      return provideResourceHover(doc, params.position, settings);
     // `@name` file constants come first: script and gui files declare them alike.
     if (declaresConstants(doc.languageId)) {
       const constant = provideConstantHover(data, doc, params.position);
@@ -2324,6 +2401,10 @@ connection.onDefinition((params) =>
   indexRead(`definition ${perfName(params.textDocument.uri)}`, () => {
     const doc = documents.get(params.textDocument.uri);
     if (!doc) return [];
+    if (isShaderDocument(doc) || isResourceDocument(doc) || doc.uri.toLowerCase().endsWith(".modifierpack")) {
+      const resource = provideResourceDefinition(doc, params.position, settings, data);
+      if (resource.length || !isScriptLanguage(doc.languageId)) return resource;
+    }
     // Loc files: navigate [ ... ] datafunction names (custom loc, saved scopes).
     // Plain loc-key jumps stay with the client-side script-usage provider.
     if (doc.languageId === "paradox-loc") return provideLocDefinition(data, doc, params.position, schema);
@@ -2465,6 +2546,7 @@ connection.onWorkspaceSymbol((params) => {
 connection.onDocumentSymbol((params) => {
   const doc = documents.get(params.textDocument.uri);
   if (!doc) return [];
+  if (isShaderDocument(doc) || isResourceDocument(doc)) return provideResourceSymbols(doc);
   // One schema lookup per request, not per symbol: this runs on every keystroke.
   const defKind = isScriptLanguage(doc.languageId)
     ? (schemaEntryForFile(URI.parse(doc.uri).fsPath)?.kind ?? null)
@@ -2474,6 +2556,8 @@ connection.onDocumentSymbol((params) => {
 
 connection.onDocumentFormatting((params) => {
   const doc = documents.get(params.textDocument.uri);
+  if (doc && (isShaderDocument(doc) || isResourceDocument(doc)))
+    return provideResourceFormatting(doc, params.options);
   if (!doc || !isScriptLanguage(doc.languageId)) return [];
   return provideFormattingEdits(doc, params.options);
 });
@@ -2481,7 +2565,13 @@ connection.onDocumentFormatting((params) => {
 connection.onFoldingRanges((params) => {
   const doc = documents.get(params.textDocument.uri);
   if (!doc) return [];
+  if (isShaderDocument(doc) || isResourceDocument(doc)) return provideResourceFolding(doc);
   return provideFoldingRanges(doc);
+});
+
+connection.onDocumentLinks((params) => {
+  const doc = documents.get(params.textDocument.uri);
+  return doc && (isShaderDocument(doc) || isResourceDocument(doc)) ? provideResourceLinks(doc, settings) : [];
 });
 
 // Color swatches + the native picker (issue #11). Script and .gui only: the
@@ -2571,7 +2661,7 @@ function validateDocumentNow(doc: TextDocument): void {
   if (doc.languageId === "paradox-loc") {
     const { result, lineIndex } = getLocParse(doc);
     diagnostics = computeLocDiagnostics(result, lineIndex, ctx);
-  } else if (doc.languageId === "paradox-gui") {
+  } else if (doc.languageId === "paradox-gui" || isResourceDocument(doc)) {
     // Structural checks only (unbalanced braces silently break FIOS gui files).
     const { result, lineIndex } = getParse(doc);
     diagnostics = computeScriptDiagnostics(result, lineIndex, ctx);
@@ -2622,6 +2712,10 @@ function filterSuppressed(
 
 documents.onDidOpen((e) => {
   bomByUri.set(e.document.uri, readBomFromDisk(e.document.uri));
+  if (e.document.uri.startsWith("file:")) {
+    lazyRefs.invalidateFile(URI.parse(e.document.uri).fsPath);
+    rescanModFile(URI.parse(e.document.uri).fsPath);
+  }
   validateDocument(e.document);
 });
 
@@ -2661,7 +2755,13 @@ documents.onDidSave((e) => {
 
 documents.onDidClose((e) => {
   const uri = e.document.uri;
-  if (uri.startsWith("file:")) handleModFileChange(URI.parse(uri).fsPath);
+  if (uri.startsWith("file:")) {
+    lazyRefs.invalidateFile(URI.parse(uri).fsPath);
+    // Identical text still changes ownership: read-only open references must
+    // leave the persistent index when the document closes.
+    rescanDigests.delete(URI.parse(uri).fsPath.toLowerCase());
+    rescanModFile(URI.parse(uri).fsPath);
+  }
   const timer = validationTimers.get(uri);
   if (timer) clearTimeout(timer);
   validationTimers.delete(uri);

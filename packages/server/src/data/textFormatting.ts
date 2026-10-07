@@ -67,11 +67,19 @@ export class TextFormattingIndex {
   }
 
   /** Harvest every .gui file under `root/gui` whose text mentions `textformatting`. */
-  addLayer(root: string, layer: FormatLayer): void {
+  addLayer(
+    root: string,
+    layer: FormatLayer,
+    includeFile?: (file: string) => boolean,
+    readText?: (file: string) => string | null
+  ): void {
     for (const file of listFiles(path.join(root, "gui"), ".gui").sort()) {
+      if (includeFile && !includeFile(file)) continue;
       let text: string;
       try {
-        text = fs.readFileSync(file, "utf8").replace(/^﻿/, "");
+        const content = readText ? readText(file) : fs.readFileSync(file, "utf8");
+        if (content === null) continue;
+        text = content.replace(/^﻿/, "");
       } catch {
         continue;
       }
