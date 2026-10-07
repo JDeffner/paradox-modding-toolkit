@@ -258,3 +258,7 @@ PNG conversion bundles [pngjs](https://github.com/pngjs/pngjs) (MIT) to preserve
 | [VS Code language-server libraries](https://github.com/microsoft/vscode-languageserver-node) | LSP transport and bundled server | MIT |
 | [Three.js](https://github.com/mrdoob/three.js) | Bundled 3D preview renderer and orbit controls | MIT |
 | [IO PDX MESH](https://github.com/ross-g/io_pdx_mesh) | Binary mesh and animation format reference, checked against installed game files | GPL-3.0 |
+| [vgmstream FSB5 reader](https://github.com/vgmstream/vgmstream/blob/master/src/meta/fsb5.c) | Bank sample format reference and optional user-installed sample decoder; no binary bundled | [Upstream COPYING](https://github.com/vgmstream/vgmstream/blob/master/COPYING) |
+| [FFmpeg Bink demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/bink.c) | Bink container format reference; no decoder or executable bundled | LGPL-2.1-or-later |
+| [Microsoft OpenType specification](https://learn.microsoft.com/en-us/typography/opentype/spec/otff) and [name table](https://learn.microsoft.com/en-us/typography/opentype/spec/name) | Font table and name metadata reference | Documentation reference |
+| [W3C CSS Font Loading](https://www.w3.org/TR/css-font-loading-3/) | Browser font specimen loading | Documentation reference |

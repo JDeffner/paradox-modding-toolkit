@@ -11,6 +11,8 @@ export const MACHINE_SETTING_KEYS = [
   "workshop.dir",
   "workshop.changelog",
   "dev.webviewSource",
+  "media.vgmstreamPath",
+  "media.binkPlayerPath",
 ] as const;
 
 export type MachineSettingKey = (typeof MACHINE_SETTING_KEYS)[number];

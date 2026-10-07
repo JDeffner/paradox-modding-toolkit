@@ -1,5 +1,13 @@
 # Third-party notices
 
+## Media format references
+
+The bounded inspectors in `packages/vscode/src/media/formats.ts` use [vgmstream's `src/meta/fsb5.c`](https://github.com/vgmstream/vgmstream/blob/master/src/meta/fsb5.c) for FSB5 sample records and [FFmpeg's `libavformat/bink.c`](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/bink.c) for Bink container fields. vgmstream's terms are in its [COPYING](https://github.com/vgmstream/vgmstream/blob/master/COPYING); the referenced FFmpeg file is LGPL-2.1-or-later. No vgmstream or FFmpeg decoder or executable is bundled. Optional bank playback invokes a separately installed vgmstream executable selected by the user.
+
+Font metadata follows Microsoft's OpenType [file structure](https://learn.microsoft.com/en-us/typography/opentype/spec/otff) and [name table](https://learn.microsoft.com/en-us/typography/opentype/spec/name) specifications. Browser specimens use the [W3C CSS Font Loading API](https://www.w3.org/TR/css-font-loading-3/). These are documentation references; no game fonts are redistributed.
+
+Bink 2 playback uses a separately installed compatible player. No RAD player, Bink decoder or FMOD SDK is redistributed, and bank sample playback does not implement the FMOD event runtime.
+
 ## Mesh preview
 
 The binary decoders in `packages/server/src/mesh/` use the PDX mesh and animation records described by Ross-G's [IO PDX MESH](https://github.com/ross-g/io_pdx_mesh), licensed under GPL-3.0, as a format reference. The relevant upstream files are `pdx_data.py` and `pdx_blender/blender_import_export.py`. Coordinate, UV, locator and animation conventions were checked against that importer and installed game files. No game geometry, clips or textures are redistributed.
