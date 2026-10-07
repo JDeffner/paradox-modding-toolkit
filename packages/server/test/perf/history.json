@@ -2031,6 +2031,34 @@
       "gameVersion": "1.20.0.3",
       "corpus": "Installed CK3 and five Cultivation workspace mods; Agent Courier excluded; asset indexing enabled",
       "note": "Sequential samples after verification and editor capture hosts stopped. OS caches and desktop background load were not controlled. The driver uses minimal completion and a synthetic save probe, leaving real mod and game roots read-only. These index measurements do not measure migration latency."
+    },
+    {
+      "version": "file-editors-before",
+      "recordedAt": "2026-10-07",
+      "workspace": "real.code-workspace",
+      "roots": 2,
+      "build": "working tree dist/server.js",
+      "machine": {
+        "cpu": "AMD Ryzen 7 5800X 8-Core Processor             ",
+        "totalMemGb": 32,
+        "node": "v24.12.0"
+      },
+      "results": {
+        "timeToIndexedMs": 12815,
+        "definitions": 512698,
+        "completionCold": 125,
+        "completionWarm": 7,
+        "semanticTokens": 3,
+        "hover": 8,
+        "documentSymbol": 1,
+        "completionAfterSave": 107,
+        "tokensAfterSave": 1,
+        "heapMb": 277,
+        "rssAtBuildMb": 749,
+        "internedIdentifiers": 588435,
+        "peakRssMb": 896,
+        "rssSamples": 29
+      }
     }
   ]
 }
