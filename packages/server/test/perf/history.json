@@ -2037,7 +2037,7 @@
       "recordedAt": "2026-10-07",
       "workspace": "real.code-workspace",
       "roots": 2,
-      "build": "working tree dist/server.js",
+      "build": "f09720a baseline server bundle",
       "machine": {
         "cpu": "AMD Ryzen 7 5800X 8-Core Processor             ",
         "totalMemGb": 32,
@@ -2058,7 +2058,170 @@
         "internedIdentifiers": 588435,
         "peakRssMb": 896,
         "rssSamples": 29
-      }
+      },
+      "gameVersion": "1.20.0.4",
+      "corpus": "Installed CK3 and the configured Cultivation mod root; all background groups enabled",
+      "note": "Initial observation with Node 24.12.0. Use the matched Node 24.18.1 before/after pairs for comparison."
+    },
+    {
+      "version": "file-editors-before-1",
+      "recordedAt": "2026-10-07",
+      "workspace": "real.code-workspace",
+      "roots": 2,
+      "indexing": {
+        "groups": {
+          "script": true,
+          "localization": true,
+          "gui": true
+        },
+        "assets": true,
+        "exclude": []
+      },
+      "build": "f09720a baseline server bundle",
+      "machine": {
+        "cpu": "AMD Ryzen 7 5800X 8-Core Processor             ",
+        "totalMemGb": 32,
+        "node": "v24.18.1"
+      },
+      "results": {
+        "timeToIndexedMs": 11025,
+        "definitions": 512698,
+        "completionCold": 214,
+        "completionWarm": 8,
+        "semanticTokens": 3,
+        "hover": 9,
+        "documentSymbol": 1,
+        "completionAfterSave": 167,
+        "tokensAfterSave": 1,
+        "heapMb": 277,
+        "rssAtBuildMb": 743,
+        "internedIdentifiers": 588435,
+        "peakRssMb": 877,
+        "rssSamples": 26
+      },
+      "gameVersion": "1.20.0.4",
+      "corpus": "Installed CK3 and the configured Cultivation mod root; all background groups enabled",
+      "note": "Two sequential baseline runs followed by two current runs on Node 24.18.1. No task tests or editor hosts were running. OS caches and desktop background load were not controlled; these samples do not establish a speedup."
+    },
+    {
+      "version": "file-editors-before-2",
+      "recordedAt": "2026-10-07",
+      "workspace": "real.code-workspace",
+      "roots": 2,
+      "indexing": {
+        "groups": {
+          "script": true,
+          "localization": true,
+          "gui": true
+        },
+        "assets": true,
+        "exclude": []
+      },
+      "build": "f09720a baseline server bundle",
+      "machine": {
+        "cpu": "AMD Ryzen 7 5800X 8-Core Processor             ",
+        "totalMemGb": 32,
+        "node": "v24.18.1"
+      },
+      "results": {
+        "timeToIndexedMs": 8390,
+        "definitions": 512698,
+        "completionCold": 134,
+        "completionWarm": 8,
+        "semanticTokens": 2,
+        "hover": 7,
+        "documentSymbol": 1,
+        "completionAfterSave": 117,
+        "tokensAfterSave": 1,
+        "heapMb": 277,
+        "rssAtBuildMb": 750,
+        "internedIdentifiers": 588435,
+        "peakRssMb": 885,
+        "rssSamples": 21
+      },
+      "gameVersion": "1.20.0.4",
+      "corpus": "Installed CK3 and the configured Cultivation mod root; all background groups enabled",
+      "note": "Two sequential baseline runs followed by two current runs on Node 24.18.1. No task tests or editor hosts were running. OS caches and desktop background load were not controlled; these samples do not establish a speedup."
+    },
+    {
+      "version": "file-editors-after-1",
+      "recordedAt": "2026-10-07",
+      "workspace": "real.code-workspace",
+      "roots": 2,
+      "indexing": {
+        "groups": {
+          "script": true,
+          "localization": true,
+          "gui": true
+        },
+        "assets": true,
+        "exclude": []
+      },
+      "build": "feat/file-editors with open define and text-format overlays",
+      "machine": {
+        "cpu": "AMD Ryzen 7 5800X 8-Core Processor             ",
+        "totalMemGb": 32,
+        "node": "v24.18.1"
+      },
+      "results": {
+        "timeToIndexedMs": 8098,
+        "definitions": 512698,
+        "completionCold": 176,
+        "completionWarm": 8,
+        "semanticTokens": 3,
+        "hover": 10,
+        "documentSymbol": 1,
+        "completionAfterSave": 129,
+        "tokensAfterSave": 1,
+        "heapMb": 277,
+        "rssAtBuildMb": 739,
+        "internedIdentifiers": 588435,
+        "peakRssMb": 890,
+        "rssSamples": 20
+      },
+      "gameVersion": "1.20.0.4",
+      "corpus": "Installed CK3 and the configured Cultivation mod root; all background groups enabled",
+      "note": "Two sequential baseline runs followed by two current runs on Node 24.18.1. No task tests or editor hosts were running. OS caches and desktop background load were not controlled; these samples do not establish a speedup."
+    },
+    {
+      "version": "file-editors-after-2",
+      "recordedAt": "2026-10-07",
+      "workspace": "real.code-workspace",
+      "roots": 2,
+      "indexing": {
+        "groups": {
+          "script": true,
+          "localization": true,
+          "gui": true
+        },
+        "assets": true,
+        "exclude": []
+      },
+      "build": "feat/file-editors with open define and text-format overlays",
+      "machine": {
+        "cpu": "AMD Ryzen 7 5800X 8-Core Processor             ",
+        "totalMemGb": 32,
+        "node": "v24.18.1"
+      },
+      "results": {
+        "timeToIndexedMs": 8090,
+        "definitions": 512698,
+        "completionCold": 146,
+        "completionWarm": 7,
+        "semanticTokens": 2,
+        "hover": 9,
+        "documentSymbol": 1,
+        "completionAfterSave": 110,
+        "tokensAfterSave": 1,
+        "heapMb": 277,
+        "rssAtBuildMb": 746,
+        "internedIdentifiers": 588435,
+        "peakRssMb": 864,
+        "rssSamples": 21
+      },
+      "gameVersion": "1.20.0.4",
+      "corpus": "Installed CK3 and the configured Cultivation mod root; all background groups enabled",
+      "note": "Two sequential baseline runs followed by two current runs on Node 24.18.1. No task tests or editor hosts were running. OS caches and desktop background load were not controlled; these samples do not establish a speedup."
     }
   ]
 }

@@ -353,6 +353,21 @@ Two sequential runs of the prepared 0.5.5 build on `cultivation.code-workspace` 
 
 Indexing took 9,093 ms and 7,785 ms. Test jobs and isolated editor capture hosts had stopped before these samples. OS caches and desktop background load were not controlled. The driver used minimal completion and a synthetic save probe, leaving real mod and game roots read-only. Earlier rows used different game data and workspace contents, so these samples do not establish a speed change against them. The two `0.5.5-preview` rows are in `packages/server/test/perf/history.json`; migration timings are measured separately below.
 
+### Optional file tools (unreleased)
+
+Two sequential runs of the previous server bundle (`f09720a`) and two of the file-tool implementation used Node 24.18.1, installed CK3 1.20.0.4 and the same Cultivation mod root. All background groups were enabled. Each indexed 512,698 definitions and retained 277 MB of heap after collection.
+
+| Median of two runs | Previous server | File tools |
+|---|---|---|
+| Initial index | 9.71 s | 8.09 s |
+| Warm completion | 8 ms | 7.5 ms |
+| Retained heap | 277 MB | 277 MB |
+| Sampled peak RSS | 881 MB | 877 MB |
+
+Task tests and isolated editor hosts were stopped during measurement. OS caches and desktop background load were not controlled, so the timing difference does not establish a speedup. These rows measure the server with default parsing coverage, not the rendering cost of an opened viewer. Packaged editor checks separately confirm that optional tool host bundles remain unloaded at activation and load only on use or selected preload.
+
+CK3 completion ranking is unchanged across all seven contexts and 1,400 sampled positions. Old and current code regenerate identical frequency data apart from its generation timestamp on the same current corpus. That output differs from the committed July table because the installed vanilla corpus grew from 3,072 to 3,294 files; the table was not changed by this work.
+
 ### Migration input capture (0.5.5 preview)
 
 The 0.5.5 preview captures filesystem metadata in bounded batches of 16. Earlier captures visited each entry serially. File content reads and admission remain ordered, and the host retains every freshness survey, input limit and path check. All operations in a metadata batch settle before an error or cancellation returns.
