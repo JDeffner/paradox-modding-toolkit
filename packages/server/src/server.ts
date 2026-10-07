@@ -2756,11 +2756,13 @@ documents.onDidSave((e) => {
 documents.onDidClose((e) => {
   const uri = e.document.uri;
   if (uri.startsWith("file:")) {
-    lazyRefs.invalidateFile(URI.parse(uri).fsPath);
+    const fsPath = URI.parse(uri).fsPath;
+    lazyRefs.invalidateFile(fsPath);
+    if (localizationCoverage.invalidate(fsPath)) scheduleRefresh();
     // Identical text still changes ownership: read-only open references must
     // leave the persistent index when the document closes.
-    rescanDigests.delete(URI.parse(uri).fsPath.toLowerCase());
-    rescanModFile(URI.parse(uri).fsPath);
+    rescanDigests.delete(fsPath.toLowerCase());
+    rescanModFile(fsPath);
   }
   const timer = validationTimers.get(uri);
   if (timer) clearTimeout(timer);
