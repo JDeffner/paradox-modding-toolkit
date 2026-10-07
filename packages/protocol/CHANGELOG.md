@@ -6,6 +6,10 @@ the shared helpers change. Before the split it moved inside the extension's
 version (up to 0.3.2); that history is in the extension changelog
 (`packages/vscode/CHANGELOG.md`).
 
+## Unreleased
+
+- Add `paradox/meshPreview` and `paradox/meshUsages` with typed geometry, skeletal clips, model selection, resource origins, source locations and preview warnings. Add the `particlePreview` subpath with bounded deterministic graph sampling, and advertise the optional `px.openMeshPreview` client command for asset hover links.
+
 ## 0.2.8 (upcoming)
 
 Prepared for Toolkit 0.6.0, first available in the 0.5.5 prerelease. This section includes the unpublished 0.2.7 draft; the protocol keeps its independent version.

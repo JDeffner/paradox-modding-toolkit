@@ -10,6 +10,7 @@ import { EU5_SCAFFOLDS } from "./scaffolds";
 import WORKSHOP_TAGS from "../../../data/eu5/workshopTags.json";
 
 export const eu5Meta: GameMeta = {
+  meshPreview: false,
   id: "eu5",
   launchOptionsFile: null,
   compatch: null,

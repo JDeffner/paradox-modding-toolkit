@@ -156,6 +156,7 @@ export const clientCommands = {
   openLocalizationSideBySide: "px.openLocalizationSideBySide",
   showReferences: "px.showReferences",
   showExamplesWiki: "px.showExamplesWiki",
+  openMeshPreview: "px.openMeshPreview",
 } as const;
 
 /** Every id in {@link clientCommands}: what a fully capable client registers. */

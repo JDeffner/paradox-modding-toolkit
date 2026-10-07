@@ -256,3 +256,5 @@ PNG conversion bundles [pngjs](https://github.com/pngjs/pngjs) (MIT) to preserve
 | Source | Use | License |
 |---|---|---|
 | [VS Code language-server libraries](https://github.com/microsoft/vscode-languageserver-node) | LSP transport and bundled server | MIT |
+| [Three.js](https://github.com/mrdoob/three.js) | Bundled 3D preview renderer and orbit controls | MIT |
+| [IO PDX MESH](https://github.com/ross-g/io_pdx_mesh) | Binary mesh and animation format reference, checked against installed game files | GPL-3.0 |

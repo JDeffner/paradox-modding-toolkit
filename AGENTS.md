@@ -276,6 +276,7 @@ Keep local test projects and compatch fixtures in the ignored `.local/testing/` 
 
 ## Conventions
 
+- Before changing webview UI, read `packages/vscode/src/webviews/shared/README.md`. Use shared `dropdown()` / `menu()` controls, never a visible native `<select>`. Inspect opened menus and their chevrons in dark and light themes; changing values programmatically does not verify the popup.
 - User-facing prose avoids em dashes; code comments follow existing style.
 - Comments state constraints and provenance ("measured", "per batch 03"),
   not narration.

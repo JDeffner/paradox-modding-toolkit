@@ -862,3 +862,13 @@ archives with the full texts.
 ### Exporting generated snippets
 
 Call `paradox/snippetCatalogue` with `{}` for the full active-game catalogue, without requiring an open document or applying the cursor picker's cap. The response includes engine templates, definition and child-block skeletons, and effective indexed scripted calls. Every available variant includes snippet syntax, plain insertion text and completion-preview Markdown. An `indexing: true` response has no entries; request again after indexing finishes. VS Code uses this request for `px.exportSnippets`, which saves a self-contained, searchable HTML file with copy and print controls. See the Protocol Reference for the response fields.
+
+### 3D inspection
+
+`paradox/meshPreview` supplies read-only geometry and material/resource metadata to embedders. The renderer is a client responsibility; plain LSP clients receive the same typed data or an explicit error, with no VS Code-only links. `paradox/meshUsages` returns navigable file locations and states the bounds of its search. Both types are exported by `@px-lsp/protocol/meshPreview`; see `PROTOCOL.md` for coordinate conventions, limits and request parameters.
+
+The current profile enables CK3 previews. Victoria 3 and EU5 return an unsupported result until their workflows are verified. Asset indexing enables cross-file named definitions, animation owners and wider usage lookup; raw mesh decoding does not require it. Synchronize `.asset` and `.particle2` text documents for unsaved previews. Watch scene dependencies and request a fresh scene after changes. A vanilla comparison must use `vanilla: true`, so geometry, clips and textures come from the vanilla baseline.
+
+Ordinary animation clips are decoded on selection and include parent-local skeletal tracks and skin weights. Direct `.anim` requests can ask the client to choose an owning model. `.particle2` requests return a normalized effect graph, evaluated with the browser-safe `sampleParticlePreview` export from `@px-lsp/protocol/particlePreview`. Its runtime warnings are part of the result, including disabled emitters. See the protocol reference for sampling, coordinate and resource bounds.
+
+Display warnings with the affected part or effect. Game shaders, additive animation layers, state transitions, assembled entities and unsupported particle nodes are not reproduced. The VS Code client adds playback, texture decoding, inspection controls and linked comparison cameras; those controls are not supplied by the server or browser language-service bundle. Advertise `px.openMeshPreview` in `clientCommands` only when the client implements its `{ uri, name?, animation? }` command target; otherwise asset hovers retain ordinary navigation.

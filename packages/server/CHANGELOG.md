@@ -6,6 +6,10 @@ changes. Before the split it moved inside the extension's version (up to
 0.3.2); that history is in the extension changelog
 (`packages/vscode/CHANGELOG.md`).
 
+## Unreleased
+
+- Add bounded PDX mesh and animation decoding, modern particle graph parsing, and read-only CK3 preview and usage requests. Resolve materials, imported animation sets, owners and resources from current source text and content roots, with an independent vanilla baseline. Unsupported clips and particle nodes report their limits without inventing output. Victoria 3 and EU5 return an explicit unsupported result until their workflows are verified.
+
 ## 0.3.8 (upcoming)
 
 Prepared for Toolkit 0.6.0, first available in the 0.5.5 prerelease. This section includes the unpublished 0.3.7 draft; the server keeps its independent version.

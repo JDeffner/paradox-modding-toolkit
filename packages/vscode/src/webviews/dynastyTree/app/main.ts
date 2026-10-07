@@ -30,6 +30,7 @@ import type {
 } from "../messages";
 import { iconEl, type IconName } from "../../shared/icons";
 import { fieldRow, numberField } from "../../shared/fields";
+import { dropdown } from "../../shared/dropdown";
 import { modifierLine, renderModifierLine } from "../../shared/modifierLines";
 import { confirmAction, menu, popover, toast, type MenuItem } from "../../shared/overlay";
 import { saveTargetLine } from "../../shared/saveTarget";
@@ -1451,26 +1452,23 @@ function renderForm(root: HTMLElement, form: CharacterForm): void {
     ["culture", "Culture"],
     ["religion", "Faith"],
   ] as const) {
-    const select = document.createElement("select");
-    select.className = "px-input";
-    select.setAttribute("aria-label", `${label} quotation marks`);
-    for (const [value, text] of [
-      ["", state.draftSourceFile ? "Keep source" : "Project default"],
-      ["true", "Quoted"],
-      ["false", "Unquoted"],
-    ]) {
-      const option = document.createElement("option");
-      option.value = value;
-      option.textContent = text;
-      select.append(option);
-    }
-    select.value = form.quotes?.[key]?.toString() ?? "";
-    select.addEventListener("change", () => {
+    const control = document.createElement("button");
+    control.setAttribute("aria-label", `${label} quotation marks`);
+    dropdown(
+      control,
+      [
+        { value: "", label: state.draftSourceFile ? "Keep source" : "Project default" },
+        { value: "true", label: "Quoted" },
+        { value: "false", label: "Unquoted" },
+      ],
+      form.quotes?.[key]?.toString() ?? ""
+    );
+    control.addEventListener("change", () => {
       form.quotes ??= {};
-      if (select.value === "") delete form.quotes[key];
-      else form.quotes[key] = select.value === "true";
+      if (control.value === "") delete form.quotes[key];
+      else form.quotes[key] = control.value === "true";
     });
-    quotes.append(field(label, select));
+    quotes.append(field(label, control));
   }
   quotes.append(
     node("p", "note", "New values use the Character History settings. Values with spaces still need quotes.")

@@ -64,6 +64,8 @@ export interface ScaffoldTemplate {
  * meta without pulling the bundled schema/data into their bundle.
  */
 export interface GameMeta {
+  /** Binary mesh preview verified against this game's installed asset corpus. */
+  meshPreview: boolean;
   /** Stable id used on the wire (settings.gameId) and for data/<id>/ bundles. */
   id: string;
   /** Full display name ("Crusader Kings III"). */

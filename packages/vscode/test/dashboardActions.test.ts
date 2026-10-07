@@ -129,6 +129,7 @@ it.each([ck3Meta, vic3Meta, eu5Meta])(
   (meta) => {
     const ids = commands(actionGroups(meta, 0));
     expect(ids.includes("px.openGuiEditor")).toBe(meta.guiTextMetrics !== undefined);
+    expect(ids.includes("px.openMeshPreview")).toBe(meta.meshPreview);
     expect(ids.includes("px.tigerCreateBaseline")).toBe(meta.tiger !== undefined);
     expect(ids).not.toContain("px.setup");
     expect(ids).not.toContain("px.runTiger");

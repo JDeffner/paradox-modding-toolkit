@@ -1,5 +1,35 @@
 # Third-party notices
 
+## Mesh preview
+
+The binary decoders in `packages/server/src/mesh/` use the PDX mesh and animation records described by Ross-G's [IO PDX MESH](https://github.com/ross-g/io_pdx_mesh), licensed under GPL-3.0, as a format reference. The relevant upstream files are `pdx_data.py` and `pdx_blender/blender_import_export.py`. Coordinate, UV, locator and animation conventions were checked against that importer and installed game files. No game geometry, clips or textures are redistributed.
+
+The mesh webview bundles [Three.js](https://github.com/mrdoob/three.js) and its OrbitControls under the following license:
+
+```text
+The MIT License
+
+Copyright © 2010-2026 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
 ## Website-only dependencies and fonts
 
 The standalone website in `website/` uses Source Sans 3 by Adobe, Archivo by Omnibus-Type and IBM Plex Mono by IBM under the SIL Open Font License 1.1. Their complete license files are included in `website/public/assets/fonts/Source-Sans-OFL.txt`, `website/public/assets/fonts/Archivo-OFL.txt` and `website/public/assets/fonts/IBM-Plex-OFL.txt`. These font files ship with the website, not the extension.

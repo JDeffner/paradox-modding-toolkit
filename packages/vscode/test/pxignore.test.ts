@@ -17,15 +17,30 @@ describe("pxignore", () => {
     expect(ensurePxIgnore(root)).toBe(true);
     expect(fs.readFileSync(path.join(root, ".pxignore"), "utf8")).toContain("Paradox launcher");
     expect(ensurePxIgnore(root)).toBe(false);
+    const keep = pxIgnoreFilter(root);
+    expect(keep(".git", false)).toBe(false);
+    expect(keep(".git", true)).toBe(false);
   });
 
   it("applies the defaults without a file", () => {
     const keep = pxIgnoreFilter(tmpMod());
+    expect(keep(".git", false)).toBe(false);
     expect(keep(".git", true)).toBe(false);
+    expect(keep(".gitignore", false)).toBe(false);
     expect(keep(path.join(".vscode", "settings.json"), false)).toBe(false);
     expect(keep("art.psd", false)).toBe(false);
     expect(keep("ck3-tiger.conf", false)).toBe(false);
     expect(keep(path.join("common", "traits", "x.txt"), false)).toBe(true);
+  });
+
+  it("preserves an existing directory-only Git exclusion", () => {
+    const root = tmpMod();
+    put(root, ".pxignore", ".git/\n");
+    expect(ensurePxIgnore(root)).toBe(false);
+    expect(fs.readFileSync(path.join(root, ".pxignore"), "utf8")).toBe(".git/\n");
+    const keep = pxIgnoreFilter(root);
+    expect(keep(".git", false)).toBe(true);
+    expect(keep(".git", true)).toBe(false);
   });
 
   it("uses the file as the full list, with negation", () => {
@@ -49,11 +64,13 @@ describe("pxignore", () => {
     expect(keep(path.join(".metadata", "metadata.json"), false)).toBe(true);
   });
 
-  it("stages the mod with the excluded entries left out", () => {
+  it.each(["file", "directory"] as const)("stages the mod without a .git %s", (gitType) => {
     const root = tmpMod();
     put(root, "descriptor.mod", 'name="m"');
     put(root, "common/decisions/a.txt");
-    put(root, ".git/HEAD");
+    put(root, gitType === "file" ? ".git" : ".git/HEAD", "gitdir: ../repository/worktrees/mod\n");
+    put(root, ".gitignore", "*.tmp\n");
+    ensurePxIgnore(root);
     put(root, ".px-toolkit/workshop/description.bbcode");
     put(root, "listing/item.json");
     const staging = path.join(tmpMod(), "stage");

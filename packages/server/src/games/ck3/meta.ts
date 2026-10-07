@@ -8,6 +8,7 @@ import { CK3_SCAFFOLDS } from "./scaffolds";
 import WORKSHOP_TAGS from "../../../data/ck3/workshopTags.json";
 
 export const ck3Meta: GameMeta = {
+  meshPreview: true,
   id: "ck3",
   // Verified in the installed game's data folder; read live by the Wiki.
   launchOptionsFile: "_commandline_options.info",

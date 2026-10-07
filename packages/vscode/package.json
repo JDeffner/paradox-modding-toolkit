@@ -1341,6 +1341,11 @@
         "title": "PX: Load Compatibility Folder",
         "category": "Paradox",
         "enablement": "config.px.experimentalFeatures"
+      },
+      {
+        "command": "px.openMeshPreview",
+        "title": "PX: Open 3D Preview",
+        "icon": "$(symbol-structure)"
       }
     ],
     "customEditors": [
@@ -1363,6 +1368,22 @@
           }
         ],
         "priority": "option"
+      },
+      {
+        "viewType": "px.meshPreview",
+        "displayName": "3D Preview",
+        "selector": [
+          {
+            "filenamePattern": "*.mesh"
+          },
+          {
+            "filenamePattern": "*.anim"
+          },
+          {
+            "filenamePattern": "*.particle2"
+          }
+        ],
+        "priority": "default"
       }
     ],
     "walkthroughs": [
@@ -2513,6 +2534,10 @@
         {
           "command": "px.addVanillaDirectory",
           "when": "px.isCk3Workspace"
+        },
+        {
+          "command": "px.openMeshPreview",
+          "when": "px.meshPreviewSupported"
         }
       ],
       "view/title": [
@@ -2742,6 +2767,11 @@
           "command": "px.nextProblemInFile",
           "when": "view == px.problems && viewItem == px.problemFile",
           "group": "1_navigate@2"
+        },
+        {
+          "command": "px.openMeshPreview",
+          "when": "view == px.overview && viewItem == px.definition.asset && px.meshPreviewSupported",
+          "group": "paradox@2"
         },
         {
           "command": "px.dependenciesForItem",
@@ -2994,6 +3024,11 @@
           "command": "px.editBBCodeAsMarkdown",
           "when": "resourceScheme == file && resourceExtname == .bbcode",
           "group": "px_toolkit@2"
+        },
+        {
+          "command": "px.openMeshPreview",
+          "when": "px.meshPreviewSupported && resourceScheme == file && resourceExtname =~ /\\.(mesh|anim|asset|particle2)$/i",
+          "group": "px_toolkit@2"
         }
       ],
       "editor/title/run": [
@@ -3240,6 +3275,11 @@
           "command": "px.loadMigrationFolder",
           "when": "config.px.experimentalFeatures && resourceScheme == file && explorerResourceIsFolder",
           "group": "paradox"
+        },
+        {
+          "command": "px.openMeshPreview",
+          "when": "px.meshPreviewSupported && resourceScheme == file && resourceExtname =~ /\\.(mesh|anim|asset|particle2)$/i",
+          "group": "px_toolkit@2"
         }
       ],
       "webview/context": [

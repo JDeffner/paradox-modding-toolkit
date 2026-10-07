@@ -59,6 +59,7 @@ function app(overrides: Partial<PatchViewState> = {}) {
   const dom = new JSDOM(patchHtml({ scriptSrc: "app.js", nonce: "test-nonce", csp: "" }), {
     runScripts: "dangerously",
     beforeParse(window) {
+      window.HTMLElement.prototype.scrollIntoView = () => undefined;
       Object.assign(window, {
         acquireVsCodeApi: () => ({ postMessage: (value: PatchViewMessage) => messages.push(value) }),
       });
@@ -110,6 +111,17 @@ function app(overrides: Partial<PatchViewState> = {}) {
   return { dom, doc, messages, state, update, button, input };
 }
 
+function choose(doc: Document, button: HTMLButtonElement, label: string): void {
+  button.click();
+  expect(doc.querySelector('[role="listbox"]')).not.toBeNull();
+  const row = [...doc.querySelectorAll<HTMLElement>('[role="option"]')].find(
+    (item) => item.textContent === label
+  );
+  expect(row).toBeDefined();
+  row!.click();
+  expect(doc.querySelector('[role="listbox"]')).toBeNull();
+}
+
 describe("maintained compatibility patch UI", () => {
   it("starts with Create and Open and sends the literal patch name", () => {
     const { doc, messages, button, input, state, update } = app({ output: undefined });
@@ -157,7 +169,7 @@ describe("maintained compatibility patch UI", () => {
     expect(doc.querySelector("img")).toBeNull();
     expect(doc.querySelectorAll("script")).toHaveLength(1);
     expect(doc.body.textContent).toContain(attack);
-    expect(doc.querySelector<HTMLSelectElement>("[data-field]")?.dataset.field).toBe(attack);
+    expect(doc.querySelector<HTMLButtonElement>("[data-field]")?.dataset.field).toBe(attack);
     button("source").click();
     expect(messages.at(-1)).toEqual({ type: "source", id: attack, contributorId: attack });
     button("diff").click();
@@ -187,12 +199,10 @@ describe("maintained compatibility patch UI", () => {
   });
 
   it("selects conflicts and sends filters and bounded page navigation", () => {
-    const { doc, dom, messages, button, state, update } = app({ total: 85 });
+    const { doc, messages, button, state, update } = app({ total: 85 });
     doc.querySelector<HTMLButtonElement>("[data-entry]")!.click();
     expect(messages.at(-1)).toEqual({ type: "select", id: entry.id });
-    const filter = doc.getElementById("entry-filter") as HTMLSelectElement;
-    filter.value = "ready";
-    filter.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    choose(doc, doc.getElementById("entry-filter") as HTMLButtonElement, "Saved decisions");
     expect(messages.at(-1)).toEqual({ type: "filter", value: "ready" });
     expect(button("previous").disabled).toBe(true);
     button("next").click();
@@ -227,13 +237,11 @@ describe("maintained compatibility patch UI", () => {
   });
 
   it("combines complete direct fields and explicitly omits a field", () => {
-    const { doc, dom, messages, button, input } = app();
-    const first = doc.querySelector<HTMLSelectElement>('[data-field="first_field"]')!;
-    first.value = "first-contribution";
-    first.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
-    const second = doc.querySelector<HTMLSelectElement>('[data-field="second_field"]')!;
-    second.value = "";
-    second.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    const { doc, messages, button, input } = app();
+    const first = doc.querySelector<HTMLButtonElement>('[data-field="first_field"]')!;
+    choose(doc, first, "First mod");
+    const second = doc.querySelector<HTMLButtonElement>('[data-field="second_field"]')!;
+    choose(doc, second, "Omit this field");
     input("decision-note", "Use the first field only.");
     button("fields").click();
     expect(messages.at(-1)).toEqual({
@@ -248,10 +256,9 @@ describe("maintained compatibility patch UI", () => {
   });
 
   it("preserves unsaved field choices, notes and manual text across host updates", () => {
-    const { doc, dom, input, state, update } = app();
-    const field = doc.querySelector<HTMLSelectElement>('[data-field="first_field"]')!;
-    field.value = "first-contribution";
-    field.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    const { doc, input, state, update } = app();
+    const field = doc.querySelector<HTMLButtonElement>('[data-field="first_field"]')!;
+    choose(doc, field, "First mod");
     input("decision-note", "Unsent note");
     input("manual-text", "example = { unsent = yes }");
     update({ ...state, status: "Scanning", busy: true });
@@ -260,7 +267,7 @@ describe("maintained compatibility patch UI", () => {
     expect((doc.getElementById("manual-text") as HTMLTextAreaElement).value).toBe(
       "example = { unsent = yes }"
     );
-    expect(doc.querySelector<HTMLSelectElement>('[data-field="first_field"]')!.value).toBe(
+    expect(doc.querySelector<HTMLButtonElement>('[data-field="first_field"]')!.value).toBe(
       "first-contribution"
     );
   });
@@ -301,6 +308,10 @@ describe("maintained compatibility patch UI", () => {
     const { button, doc, messages, state, update } = app({ needsRefresh: true, canPrepare: false });
     for (const action of ["winner", "use-source", "fields", "manual", "defer", "prepare"])
       expect(button(action).disabled).toBe(true);
+    const field = doc.querySelector<HTMLButtonElement>("[data-field]")!;
+    expect(field.disabled).toBe(true);
+    field.click();
+    expect(doc.querySelector('[role="listbox"]')).toBeNull();
     expect(button("scan").textContent).toBe("Refresh conflicts");
     update({ ...state, busy: true, canCancel: true });
     for (const action of [
@@ -320,6 +331,23 @@ describe("maintained compatibility patch UI", () => {
     expect(messages.at(-1)).toEqual({ type: "cancel" });
     update({ ...state, busy: true, canCancel: false });
     expect(doc.querySelector('[data-action="cancel"]')).toBeNull();
+  });
+
+  it("closes an open choice menu on a host update and rejects its stale options", () => {
+    const { doc, state, update, messages } = app();
+    const filter = doc.getElementById("entry-filter") as HTMLButtonElement;
+    filter.click();
+    const stale = [...doc.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (item) => item.textContent === "Saved decisions"
+    )!;
+    update({ ...state, busy: true });
+    expect(doc.querySelector('[role="listbox"]')).toBeNull();
+    stale.click();
+    expect(messages).toEqual([{ type: "ready" }]);
+    const disabled = doc.getElementById("entry-filter") as HTMLButtonElement;
+    expect(disabled.disabled).toBe(true);
+    disabled.click();
+    expect(doc.querySelector('[role="listbox"]')).toBeNull();
   });
 
   it("compares output conflicts and sends current/generated choices, including removal", () => {

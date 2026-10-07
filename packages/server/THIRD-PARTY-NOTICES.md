@@ -1,5 +1,7 @@
 # Third-party notices
 
+The binary decoders in `src/mesh/` use the PDX mesh and animation records described by Ross-G's [IO PDX MESH](https://github.com/ross-g/io_pdx_mesh), licensed under GPL-3.0, as a format reference. The relevant upstream files are `pdx_data.py` and `pdx_blender/blender_import_export.py`. Coordinate, UV, locator and animation conventions were checked against that importer and installed game files. No game geometry, clips or textures are redistributed.
+
 Paradox Modding Toolkit is GPL-3.0-or-later (see `LICENSE`). It additionally contains
 material derived from the MIT-licensed projects below. Their license texts are
 reproduced verbatim as required.

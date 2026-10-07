@@ -111,6 +111,7 @@ import { readModName } from "@px-lsp/protocol/modName";
 import { canonicalConfigPath, indexConfigWatchPatterns, resolveConfigPath } from "@px-lsp/protocol/configDir";
 import { hasDesignerFiles, type FlagRoot } from "./webviews/flagBuilder/database";
 import { DdsPreviewProvider } from "./ddsEditor";
+import { registerMeshPreview } from "./meshEditor";
 import { registerDefinitionContext } from "./definitionContext";
 import { convertImagesCommand } from "./imageConvert";
 import { buildModReport, modReportCommand } from "./modReport";
@@ -649,6 +650,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       // Every per-game script id, not just the generic one: the server treats
       // them all as the script language (packages/server/src/documents.ts).
       ...PARADOX_SCRIPT_LANGS.map((language) => ({ language, scheme: "file" })),
+      // Preview uses dirty particle source even when the user chose another language.
+      { scheme: "file", pattern: "**/*.particle2" },
       { language: "paradox-loc", scheme: "file" },
       { language: "paradox-gui", scheme: "file" },
       // Descriptor and format-doc files are jomini script too. They reach the
@@ -667,13 +670,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     markdown: { supportHtml: true },
     middleware: {
       // Hover markdown arrives untrusted, which strips command: links. Trust
-      // exactly the commands our cards emit ("N references", "Examples Wiki").
+      // exactly the commands our cards emit.
       provideHover: async (document, position, token, next) => {
         const hover = await next(document, position, token);
         if (hover) {
           for (const content of hover.contents) {
             if (content instanceof vscode.MarkdownString) {
-              content.isTrusted = { enabledCommands: ["px.showReferences", "px.showExamplesWiki"] };
+              content.isTrusted = {
+                enabledCommands: ["px.showReferences", "px.showExamplesWiki", "px.openMeshPreview"],
+              };
               // Theme icons must be enabled per MarkdownString: the
               // `markdown: { supportHtml: true }` client option above does NOT
               // cover them. Without this the kind badges arrive as the literal
@@ -947,6 +952,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       WikiPanel.show(context, metaFor(cfg.gameId), wikiDeps(), IMAGE_GUIDELINES_ARTICLE)
     ),
     DdsPreviewProvider.register(context)
+  );
+  registerMeshPreview(
+    context,
+    () => client,
+    () => cfg
   );
 
   // ---- overview suite --------------------------------------------------------

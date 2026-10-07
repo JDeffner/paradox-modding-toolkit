@@ -10,6 +10,54 @@ import js from "@eslint/js";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
+const themedDropdowns = {
+  meta: { schema: [] },
+  create(context) {
+    const filename = context.filename.replaceAll("\\", "/");
+    const guiMain = filename.endsWith("/webviews/guiEditor/app/main.ts");
+    const guiHtml = filename.endsWith("/webviews/guiEditor/html.ts");
+    const report = (node) =>
+      context.report({ node, message: "Use shared dropdown() or menu() instead of a native select." });
+    const markup = (node, text) => {
+      for (const match of text.matchAll(/<select\b[^>]*>?/gi)) {
+        // The GUI editor retains one hidden heatmap backing control.
+        if (guiHtml && match[0] === '<select id="heatmap">') continue;
+        report(node);
+        break;
+      }
+    };
+    return {
+      Literal(node) {
+        if (typeof node.value === "string") markup(node, node.value);
+      },
+      TemplateElement(node) {
+        markup(node, node.value.cooked ?? node.value.raw);
+      },
+      CallExpression(node) {
+        if (
+          node.callee.type !== "MemberExpression" ||
+          node.callee.property.type !== "Identifier" ||
+          node.callee.property.name !== "createElement" ||
+          node.arguments[0]?.type !== "Literal" ||
+          node.arguments[0].value !== "select"
+        )
+          return;
+        // Only dropdownSelect creates the GUI editor's hidden backing selects.
+        if (
+          guiMain &&
+          context.sourceCode
+            .getAncestors(node)
+            .some(
+              (ancestor) => ancestor.type === "FunctionDeclaration" && ancestor.id?.name === "dropdownSelect"
+            )
+        )
+          return;
+        report(node);
+      },
+    };
+  },
+};
+
 export default tseslint.config(
   {
     ignores: [
@@ -71,5 +119,7 @@ export default tseslint.config(
     // legitimately contain DOM globals inside template literals.
     files: ["packages/vscode/src/webviews/**/*.ts"],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
+    plugins: { "px-ui": { rules: { "themed-dropdowns": themedDropdowns } } },
+    rules: { "px-ui/themed-dropdowns": "error" },
   }
 );

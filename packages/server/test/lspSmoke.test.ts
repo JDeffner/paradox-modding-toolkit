@@ -15,7 +15,14 @@ import { fork, type ChildProcess } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
+import { URI } from "vscode-uri";
 import { encodeDds } from "../src/dds";
+import {
+  meshPreviewRequest,
+  meshUsagesRequest,
+  type MeshPreviewResult,
+  type MeshUsagesResult,
+} from "@px-lsp/protocol/meshPreview";
 import type {
   CodeAction,
   CompletionList,
@@ -210,6 +217,57 @@ entity = {
 }
 `;
 
+const smokeProperty = (name: string, type: "i" | "f" | "s", values: number[] | string) => {
+  const header = Buffer.from([33, name.length, ...Buffer.from(name), type.charCodeAt(0)]);
+  if (typeof values === "string") {
+    const data = Buffer.from(values + "\0");
+    const counts = Buffer.alloc(8);
+    counts.writeInt32LE(1);
+    counts.writeInt32LE(data.length, 4);
+    return Buffer.concat([header, counts, data]);
+  }
+  const data = Buffer.alloc(4 + values.length * 4);
+  data.writeInt32LE(values.length);
+  values.forEach((value, i) =>
+    type === "f" ? data.writeFloatLE(value, 4 + i * 4) : data.writeInt32LE(value, 4 + i * 4)
+  );
+  return Buffer.concat([header, data]);
+};
+const SMOKE_MESH = (() => {
+  return Buffer.concat([
+    Buffer.from("@@b@"),
+    smokeProperty("pdxasset", "i", [1, 0]),
+    Buffer.from("[object\0[[triangle\0[[[mesh\0"),
+    smokeProperty("p", "f", [0, 0, 0, 1, 0, 0, 0, 1, 0]),
+    smokeProperty("tri", "i", [0, 2, 1]),
+  ]);
+})();
+const SMOKE_SKINNED_MESH = Buffer.concat([
+  SMOKE_MESH,
+  Buffer.from("[[[[skin\0"),
+  smokeProperty("bones", "i", [1]),
+  smokeProperty("ix", "i", [0, 0, 0]),
+  smokeProperty("w", "f", [1, 1, 1]),
+  Buffer.from("[[[skeleton\0[[[[root\0"),
+  smokeProperty("ix", "i", [0]),
+  smokeProperty("tx", "f", [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]),
+]);
+const SMOKE_ANIMATION = Buffer.concat([
+  Buffer.from("@@b@"),
+  smokeProperty("pdxasset", "i", [1, 0]),
+  Buffer.from("[info\0"),
+  smokeProperty("fps", "f", [30]),
+  smokeProperty("sa", "i", [2]),
+  smokeProperty("j", "i", [1]),
+  Buffer.from("[[root\0"),
+  smokeProperty("sa", "s", "t"),
+  smokeProperty("t", "f", [0, 0, 0]),
+  smokeProperty("q", "f", [0, 0, 0, 1]),
+  smokeProperty("s", "f", [1]),
+  Buffer.from("[samples\0"),
+  smokeProperty("t", "f", [0, 0, 0, 1, 0, 0]),
+]);
+
 // The one door .gui has into script, plus the loc keys a panel names: the
 // subject of paradox/guiDependencies and of `dependencies` with `guiUses`.
 const SGUI_TXT = `smoke_open_gui = {
@@ -351,7 +409,19 @@ describe.skipIf(!hasServer)("LSP smoke over node IPC (the client's transport)", 
     };
     const fx = (rel: string, content: string) => fxIn(modDir, rel, content);
     assetFile = fx("gfx/models/smoke.asset", ASSET_TXT);
-    fx("gfx/models/smoke.mesh", "binary placeholder, never parsed");
+    const smokeMesh = fx("gfx/models/smoke.mesh", "");
+    fs.writeFileSync(smokeMesh, SMOKE_MESH);
+    fx(
+      "gfx/models/animated.asset",
+      'pdxmesh = { name = "smoke_animated_mesh" file = "animated.mesh" animation = { id = "walk" type = "animated.anim" } import = { type = skeletal_animation_set name = "smoke_shared_set" } }\nskeletal_animation_set = { name = "smoke_shared_set" animation = { id = "imported" type = "imported.anim" } }'
+    );
+    fs.writeFileSync(fx("gfx/models/animated.mesh", ""), SMOKE_SKINNED_MESH);
+    fs.writeFileSync(fx("gfx/models/animated.anim", ""), SMOKE_ANIMATION);
+    fs.writeFileSync(fx("gfx/models/imported.anim", ""), SMOKE_ANIMATION);
+    fx(
+      "gfx/particles/smoke.particle2",
+      'max_particles = 10 graph = { nodes = { pdxns:gfx:Texture = { id = 1 node = { texture_file = "absent.dds" } inputs = {} } } }'
+    );
     fxIn(parentDir, "common/scripted_effects/parent_effects.txt", PARENT_EFFECTS_TXT);
     fxIn(parentDir, "events/parent_events.txt", PARENT_EVENTS_TXT);
     fxIn(depDir, "data_binding/px_smoke_macros.txt", DEP_MACRO_TXT);
@@ -775,6 +845,104 @@ describe.skipIf(!hasServer)("LSP smoke over node IPC (the client's transport)", 
       await reload();
       await waitForIndexBuild(start);
       fs.rmSync(logs, { recursive: true, force: true });
+    }
+  });
+
+  it("previews meshes and asset selections over the wire, including dirty sources and failures", async () => {
+    const uri = toUri(assetFile);
+    const choices = (await conn.sendRequest(meshPreviewRequest, { uri })) as MeshPreviewResult;
+    expect(choices.choices?.map((c) => c.name)).toEqual(["smoke_asset_mesh_a", "smoke_asset_entity"]);
+    const raw = (await conn.sendRequest(meshPreviewRequest, {
+      uri: toUri(path.join(modDir, "gfx/models/smoke.mesh")),
+    })) as MeshPreviewResult;
+    expect(raw.scene?.parts[0].indices).toEqual([0, 2, 1]);
+    const entity = (await conn.sendRequest(meshPreviewRequest, {
+      uri,
+      name: "smoke_asset_entity",
+    })) as MeshPreviewResult;
+    expect(entity.scene?.source?.name).toBe("smoke_asset_entity");
+    const usages = (await conn.sendRequest(meshUsagesRequest, {
+      uri: toUri(path.join(modDir, "gfx/models/smoke.mesh")),
+    })) as MeshUsagesResult;
+    expect(usages.sources.map((s) => s.name)).toContain("smoke_asset_mesh_a");
+    await conn.sendNotification("textDocument/didOpen", {
+      textDocument: {
+        uri,
+        languageId: "paradox",
+        version: 1,
+        text: 'pdxmesh = { name = "dirty_mesh" file = "smoke.mesh" scale = 4 }',
+      },
+    });
+    try {
+      const dirty = (await conn.sendRequest(meshPreviewRequest, { uri })) as MeshPreviewResult;
+      expect(dirty.scene?.name).toBe("dirty_mesh");
+      expect(dirty.scene?.scale).toBe(4);
+      await conn.sendNotification("textDocument/didChange", {
+        textDocument: { uri, version: 2 },
+        contentChanges: [{ text: 'pdxmesh = { name = "dirty_mesh" file = "missing.mesh" }' }],
+      });
+      const missing = (await conn.sendRequest(meshPreviewRequest, { uri })) as MeshPreviewResult;
+      expect(missing.error).toContain("Missing resource");
+    } finally {
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri } });
+    }
+    const invalid = (await conn.sendRequest(meshPreviewRequest, {
+      uri: "https://example.com/model.mesh",
+    })) as MeshPreviewResult;
+    expect(invalid.error).toContain("file URI");
+  });
+
+  it("loads selected animation and skin over the wire and resolves direct animation owners", async () => {
+    const uri = toUri(path.join(modDir, "gfx/models/animated.asset"));
+    const metadata = (await conn.sendRequest(meshPreviewRequest, { uri })) as MeshPreviewResult;
+    expect(metadata.scene?.animations?.map((clip) => clip.id)).toContain("walk");
+    expect(metadata.scene?.animations?.map((clip) => clip.id)).toContain("imported");
+    expect(metadata.scene?.animation).toBeUndefined();
+    const selected = (await conn.sendRequest(meshPreviewRequest, {
+      uri,
+      animation: "walk",
+    })) as MeshPreviewResult;
+    expect(selected.error).toBeUndefined();
+    expect(selected.scene?.animation).toMatchObject({ id: "walk", fps: 30, frameCount: 2 });
+    expect(selected.scene?.parts[0].skin?.boneIndices).toEqual([0, 0, 0]);
+    const imported = (await conn.sendRequest(meshPreviewRequest, {
+      uri,
+      animation: "imported",
+    })) as MeshPreviewResult;
+    expect(imported.scene?.animation?.id).toBe("imported");
+    const direct = (await conn.sendRequest(meshPreviewRequest, {
+      uri: toUri(path.join(modDir, "gfx/models/animated.anim")),
+    })) as MeshPreviewResult;
+    expect(direct.scene?.animation?.id).toBe("walk");
+    const unknown = (await conn.sendRequest(meshPreviewRequest, {
+      uri,
+      animation: "absent",
+    })) as MeshPreviewResult;
+    expect(unknown.scene?.animation).toBeUndefined();
+    expect(unknown.scene?.warnings.some((w) => w.message.includes("No animation named"))).toBe(true);
+  });
+
+  it("returns standalone particle graphs and reports dirty malformed sources over the wire", async () => {
+    const uri = toUri(path.join(modDir, "gfx/particles/smoke.particle2"));
+    const result = (await conn.sendRequest(meshPreviewRequest, { uri })) as MeshPreviewResult;
+    expect(result.error).toBeUndefined();
+    expect(result.scene?.parts).toEqual([]);
+    expect(result.scene?.particles?.maxParticles).toBe(10);
+    expect(result.scene?.particles?.textures[0].error).toContain("Missing resource");
+    expect(result.scene?.dependencies).toContain(
+      URI.file(path.join(modDir, "gfx/particles/absent.dds")).toString()
+    );
+    await conn.sendNotification("textDocument/didOpen", {
+      textDocument: { uri, languageId: "paradox", version: 1, text: "max_particles = 10 graph = {" },
+    });
+    try {
+      const malformed = (await conn.sendRequest(meshPreviewRequest, { uri })) as MeshPreviewResult;
+      expect(malformed.error).toContain("Malformed particle source");
+      expect(malformed.dependencies).toContain(
+        URI.file(path.join(modDir, "gfx/particles/smoke.particle2")).toString()
+      );
+    } finally {
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri } });
     }
   });
 

@@ -111,6 +111,8 @@ import {
   type ScopeAtResult,
 } from "@px-lsp/protocol/protocol";
 import { buildGuiTree } from "./features/guiTree";
+import { meshPreviewRequest, meshUsagesRequest, type MeshPreviewParams } from "@px-lsp/protocol/meshPreview";
+import { computeMeshPreview, computeMeshUsages, type MeshSceneDependencies } from "./mesh/scene";
 import { resolveGuiText, type ResolvedText } from "./gui/textResolve";
 import { previewEntries } from "./gui/previewService";
 import { readSaveValues } from "./gui/saveValues";
@@ -1788,6 +1790,43 @@ connection.onRequest(reloadDocsRequest, (params: ReloadDocsParams): ReloadDocsRe
 });
 
 connection.onRequest(indexStatsRequest, () => data.index.stats());
+
+function meshSceneDependencies(): MeshSceneDependencies {
+  return {
+    settings,
+    index: data.index,
+    refIndex: data.refIndex,
+    openAssets: () =>
+      documents
+        .all()
+        .filter((doc) => doc.uri.toLowerCase().endsWith(".asset"))
+        .map((doc) => ({ uri: doc.uri, text: doc.getText() })),
+    readText: async (file) => {
+      const uri = URI.file(file).toString();
+      const open =
+        documents.get(uri) ??
+        documents.all().find((doc) => {
+          const docUri = URI.parse(doc.uri);
+          if (docUri.scheme !== "file") return false;
+          const docFile = path.resolve(docUri.fsPath);
+          const requestedFile = path.resolve(file);
+          return process.platform === "win32"
+            ? docFile.toLowerCase() === requestedFile.toLowerCase()
+            : docFile === requestedFile;
+        });
+      return open ? open.getText() : fs.promises.readFile(file, "utf8");
+    },
+  };
+}
+
+connection.onRequest(meshPreviewRequest, (params: MeshPreviewParams) => {
+  flushModFileChanges();
+  return computeMeshPreview(params, meshSceneDependencies());
+});
+connection.onRequest(meshUsagesRequest, (params: MeshPreviewParams) => {
+  flushModFileChanges();
+  return computeMeshUsages(params, meshSceneDependencies());
+});
 
 connection.onRequest(modOverviewRequest, (params: ModScopedParams | null) =>
   computeModOverview(data, focusFilter(params?.modRoot))

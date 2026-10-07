@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Use themed dropdown menus with visible chevrons in 3D Preview, patch review and dynasty quotation settings. Rework the 3D inspector around parts, materials and texture inspection; add middle-button pan, a clearer Fit to view icon and front-facing particle defaults. Open / edit offers the relevant source, model, animation and texture files with import guidance, path copying, file reveal and system-default-app opening. Prevent hidden tooltip fallbacks from expanding scrollable panels.
+- Exclude `.git` worktree link files as well as repository folders from default Workshop uploads. Existing `.pxignore` files keep their rules; change `.git/` to `.git` to exclude both.
+- Add 3D Preview for CK3 meshes, ordinary skeletal animations and supported `.particle2` effects. Play, pause and seek clips, including imported animation sets; inspect materials, LODs, UVs, bones, resource origins and source links. Compare with vanilla, refresh after exports or unsaved source edits, and save PNGs. Open previews from Project, asset hovers, definition rows and file menus. Shared controls and a collapsible inspector keep help and detailed limits out of the viewport. Additive layers, full entity assembly and unsupported particle nodes remain explicit limitations.
 - Group Wiki references by topic, open search matches at their section or card, and carry queries into Examples Wiki for the selected reference game. Add Back and Forward, saved reading positions and filters, page contents, and content-submission links. Keep article edit dates and discard outdated Mod Report replies.
 - Shorten GitHub issue forms, make version details optional, and allow feature requests with only a title. Add a Wiki-content form with page and game context.
 

@@ -112,7 +112,7 @@ code {
   border-right: 1px solid var(--px-border);
   padding: 16px;
 }
-.queue .px-select {
+.queue .px-dropdown {
   width: 100%;
   margin: 10px 0;
 }

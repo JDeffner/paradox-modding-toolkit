@@ -13,6 +13,7 @@ user's VS Code theme. No framework, no Tailwind.
 | `ui.css` | Tokens and every component class. Inline it into the page (`import uiCss from "../shared/ui.css"`, esbuild `--loader:.css=text`). |
 | `icons.ts` | Lucide icons: `icon("plus")` (string) / `iconEl("plus")` (node). |
 | `overlay.ts` | `popover`, `menu` (the `<select>` replacement), `confirmAction`, `toast`. |
+| `dropdown.ts` | `dropdown(button, items, value)` for one choice stored in `button.value`. |
 | `sidePanel.ts` | Resizable, collapsible side panel; owner persists width/collapsed. |
 | `sortable.ts` | Pointer-drag reordering of `.px-item` rows (ghost + FLIP slide). |
 | `scrub.ts` | Press-and-drag a number: the field's LABEL is the handle, the input where there is none (pointer lock, Shift x10, Alt x0.1). |
@@ -108,6 +109,22 @@ Radius 10 / 8 / 6. Text 13 / 12 / 11. Motion 120ms (`--px-ease`).
     add a Lucide path there rather than drawing one.
 
 ## Adding a component
+
+For a single choice, use a button with an `aria-label` and the shared helper:
+
+```ts
+import { dropdown } from "../shared/dropdown";
+
+const display = dropdown(button, [
+  { value: "solid", label: "Solid" },
+  { value: "wireframe", label: "Wireframe" },
+], "solid");
+button.addEventListener("change", () => renderMode(button.value));
+display.setItems(nextItems); // Keeps the current value when it remains valid.
+display.setValue("wireframe"); // Paints without firing input or change.
+```
+
+The helper adds the small outline style and chevron. User choices emit bubbling `input` then `change` only when the value changes. Replacing the items closes that control's open menu. Native option popups ignore the webview theme, and styling the closed control concealed this defect. Tests must open the popup and pick a visible option; assigning `.value` alone does not verify a dropdown. Check the open menu and chevron in light and dark themes, including long labels and narrow controls. ESLint rejects native selects except the GUI editor's identified hidden backing controls.
 
 Add the class to `ui.css` under the matching section with a short comment
 naming the shadcn component it mirrors, use shadcn's proportions and states

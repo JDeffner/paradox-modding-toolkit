@@ -31,7 +31,7 @@
  */
 import * as fs from "fs";
 import * as path from "path";
-import { createHash } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import { convertImage } from "./decodeImage";
 import { decodeOffThread, decodePoolAvailable } from "./decodePool";
 
@@ -73,6 +73,8 @@ export class GuiTextureCache {
   private readonly decoding = new Map<string, Promise<string | null>>();
   private bytes = 0;
   private clock = 0;
+  private readonly sourceKeys = new Map<string, Set<string>>();
+  private readonly generations = new Map<string, string>();
 
   constructor(storageDir: string, roots: TextureRoots, budgetBytes = CACHE_BUDGET_BYTES) {
     this.dir = path.join(storageDir, "guiTextures");
@@ -89,6 +91,18 @@ export class GuiTextureCache {
   get cachedBytes(): number {
     this.index();
     return this.bytes;
+  }
+
+  /** Force a fresh decode even when an exporter preserves size and timestamps. */
+  invalidateFile(abs: string): void {
+    const identity = sourceIdentity(abs);
+    this.generations.set(identity, randomUUID());
+    for (const key of this.sourceKeys.get(identity) ?? []) {
+      this.resolved.delete(key);
+    }
+    // Other panels share this folder and can still display the old PNG.
+    // The existing budget eviction retires it after callers move to fresh keys.
+    this.sourceKeys.delete(identity);
   }
 
   /**
@@ -216,10 +230,16 @@ export class GuiTextureCache {
     } catch {
       return null;
     }
+    const identity = sourceIdentity(abs);
     const key = createHash("sha1")
-      .update(`${abs}|${stat.mtimeMs}|${stat.size}|${maxDim}`)
+      .update(
+        `${abs}|${stat.mtimeMs}|${stat.size}|${maxDim}${this.generations.has(identity) ? `|${this.generations.get(identity)}` : ""}`
+      )
       .digest("hex")
       .slice(0, 20);
+    const keys = this.sourceKeys.get(identity) ?? new Set<string>();
+    keys.add(key);
+    this.sourceKeys.set(identity, keys);
     return { abs, key };
   }
 
@@ -295,4 +315,9 @@ export class GuiTextureCache {
       this.resolved.delete(oldest);
     }
   }
+}
+
+function sourceIdentity(file: string): string {
+  const absolute = path.resolve(file);
+  return process.platform === "win32" ? absolute.toLowerCase() : absolute;
 }
