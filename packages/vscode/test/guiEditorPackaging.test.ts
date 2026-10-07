@@ -42,14 +42,33 @@ describe("the webview bundles are built by the compile chain", () => {
     // the build produces.
     for (const name of apps) {
       // DDS uses a custom editor provider rather than a command-created panel.
-      const host =
-        name === "ddsPreview"
-          ? path.join(PKG_ROOT, "src", "ddsEditor.ts")
-          : name === "compatch"
-            ? path.join(PKG_ROOT, "src", "compatch", "migrations.ts")
-            : name === "patches"
-              ? path.join(PKG_ROOT, "src", "compatch", "patches.ts")
-              : path.join(WEBVIEWS_DIR, name, "panel.ts");
+      const host = [
+        "ddsPreview",
+        "meshPreview",
+        "mediaPreview",
+        "mapEditor",
+        "particleEditor",
+        "resourcePreview",
+      ].includes(name)
+        ? path.join(
+            PKG_ROOT,
+            "src",
+            (
+              {
+                ddsPreview: "ddsEditor",
+                meshPreview: "meshEditor",
+                mediaPreview: "mediaEditor",
+                mapEditor: "mapEditor",
+                particleEditor: "particleEditor",
+                resourcePreview: "resourceEditor",
+              } as Record<string, string>
+            )[name] + ".ts"
+          )
+        : name === "compatch"
+          ? path.join(PKG_ROOT, "src", "compatch", "migrations.ts")
+          : name === "patches"
+            ? path.join(PKG_ROOT, "src", "compatch", "patches.ts")
+            : path.join(WEBVIEWS_DIR, name, "panel.ts");
       const panel = fs.readFileSync(host, "utf8");
       expect(panel, host).toContain("bundleUri(");
       expect(panel, host).toContain(`"${name}"`);
@@ -66,6 +85,16 @@ describe("the webview bundles ship in the vsix", () => {
     const normalized = files.map((f) => f.replace(/\\/g, "/"));
     for (const name of apps) {
       expect(normalized, bundleRel(name)).toContain(bundleRel(name));
+    }
+    for (const file of [
+      "webviewRuntime",
+      "mediaWorker",
+      "tools/map",
+      "tools/particles",
+      "tools/media",
+      "tools/resources",
+    ]) {
+      expect(normalized, file).toContain(`dist/${file}.js`);
     }
   });
 });

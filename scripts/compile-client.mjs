@@ -6,10 +6,8 @@ import { liveWebviewHelper } from "./live-webview-config.mjs";
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const extensionRoot = join(root, "packages", "vscode");
 const live = process.argv.includes("--live");
-const options = {
+const common = {
   absWorkingDir: extensionRoot,
-  entryPoints: ["src/extension.ts"],
-  outfile: "dist/extension.js",
   bundle: true,
   external: ["vscode"],
   format: "cjs",
@@ -20,22 +18,54 @@ const options = {
   ...(live ? { alias: { "@webview-dev/helper": liveWebviewHelper() } } : {}),
 };
 
-if (process.argv.includes("--watch")) {
-  const ctx = await context(options);
-  await ctx.watch();
-} else {
-  await build(options);
-  await build({
-    absWorkingDir: extensionRoot,
+// Independent host bundles share the live-preview connection, tab icons and decoder pool.
+function sharedRuntime(relative) {
+  return {
+    name: "shared-webview-runtime",
+    setup(build) {
+      build.onResolve({ filter: /(?:^|\/)(?:devReload|tabIcons|decodePool)$/ }, () => ({
+        path: relative,
+        external: true,
+      }));
+    },
+  };
+}
+const builds = [
+  { ...common, entryPoints: ["src/webviewRuntime.ts"], outfile: "dist/webviewRuntime.js" },
+  {
+    ...common,
+    entryPoints: ["src/extension.ts"],
+    outfile: "dist/extension.js",
+    plugins: [sharedRuntime("./webviewRuntime.js")],
+  },
+  {
+    ...common,
+    entryPoints: {
+      map: "src/mapEditor.ts",
+      particles: "src/particleEditor.ts",
+      media: "src/mediaEditor.ts",
+      resources: "src/resourceEditor.ts",
+    },
+    outdir: "dist/tools",
+    plugins: [sharedRuntime("../webviewRuntime.js")],
+  },
+  {
+    ...common,
     entryPoints: {
       steamBridge: "src/steam/bridge.ts",
       ddsWorker: "src/webviews/guiEditor/decodeWorker.ts",
       migrationWorker: "../server/src/migrations/node/worker.ts",
+      mediaWorker: "src/media/worker.ts",
     },
     outdir: "dist",
-    bundle: true,
-    format: "cjs",
-    platform: "node",
-    target: "node18",
-  });
+  },
+];
+
+if (process.argv.includes("--watch")) {
+  for (const options of builds) {
+    const ctx = await context(options);
+    await ctx.watch();
+  }
+} else {
+  for (const options of builds) await build(options);
 }

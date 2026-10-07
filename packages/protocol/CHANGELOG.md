@@ -8,6 +8,7 @@ version (up to 0.3.2); that history is in the extension changelog
 
 ## Unreleased
 
+- Add optional background `indexGroups` and root-relative `indexExclude` settings, shared indexing-policy helpers, and `paradox/status` coverage fields. Limited coverage preserves open-document support and reports partial workspace searches; workspace rename and missing-reference checks require full coverage. Add personal external-media tool paths.
 - Add `paradox/meshPreview` and `paradox/meshUsages` with typed geometry, skeletal clips, model selection, resource origins, source locations and preview warnings. Add the `particlePreview` subpath with bounded deterministic graph sampling, and advertise the optional `px.openMeshPreview` client command for asset hover links.
 
 ## 0.2.8 (upcoming)

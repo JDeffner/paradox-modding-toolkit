@@ -201,7 +201,13 @@ concrete:
 - **`locLanguage`** selects the localization language for inlay previews and
   coverage.
 
-Set `indexAssets: false` to skip graphics `.asset` definition and reference indexing in all roots. It defaults to `true` for profiles that support `.asset` files. Send the changed settings through `paradox/configChanged` to rebuild the index without a restart. This does not disable open-file syntax features or on-demand texture previews.
+Set `indexGroups` to a partial object with `script`, `localization`, `gui` and `assets` booleans to control background parsing; omitted groups stay enabled. `indexAssets: false` also disables the assets group. `indexExclude` contains content-root-relative globs, applied to every mod, dependency and game root and to lazy reference searches. Send policy changes through `paradox/configChanged` to rebuild the index. Cache identity includes the policy. Open documents still parse and contribute supported definitions and references; closing an excluded file removes its temporary coverage.
+
+Any exclusion or disabled group limits workspace coverage. Show `paradox/status.indexCoverage` and `indexCoverageMessage` with index counts. References and workspace symbols cover only indexed and open files; missing-reference diagnostics and workspace rename are unavailable. Re-enable all groups and remove exclusions to restore them. Tiger uses its own validation inputs.
+
+The Node LSP accepts `paradox-resource` for resource configuration and `paradox-shader` for mixed shader/HLSL files. CK3's verified formats and behavior are listed in [the protocol guide](PROTOCOL.md#transport-and-lifecycle). Other profiles return no resource intelligence until verified. Shader text receives lexical navigation, outline and folding, without Jomini diagnostics or formatting. `.modifierpack` retains script mode and trigger support; graphics `.asset` remains separate from music resource files. New formats resolve files on demand without an install-wide index.
+
+Map tables, particle editing, media previews and Resource Inspection are VS Code host workflows, with no new LSP or browser language-service methods. CK3 map and particle tools depend on verified `GameMeta.fileTools` capabilities; generic font/audio/video inspection is independent of game selection. The browser service keeps its existing language-service API. [Webview documentation](webviews.md#file-tools) describes editor behavior and limits.
 
 Set `texturePreviewBackground` to `checkerboard` (the default), `dark`, `light`, or a six-digit hex color to choose the background behind texture hover images. Invalid values use checkerboard. The background is part of the generated thumbnail, so it works with ordinary Markdown image rendering. A settings update changes subsequent hovers without an index rebuild. VS Code uses the same workspace choice for its DDS editors; source files and exported PNGs retain their transparency.
 

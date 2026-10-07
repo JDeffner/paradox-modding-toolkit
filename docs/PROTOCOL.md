@@ -108,15 +108,15 @@ CLI exit codes are 0 for completed work without new errors, 1 for new errors/no 
   too, and is the simpler choice for a non-editor client. `version` must
   increase on every change: the per-document parse cache is keyed by uri +
   version, so a reused version serves the previous parse.
-- Language ids: `paradox` (script `.txt`), `paradox-loc` (localization
-  `.yml`), `paradox-gui` (`.gui`). The client decides which files get which
-  id; the server keys per-request behavior off it.
+- Language ids: `paradox` and `paradox-ck3`/`paradox-vic3`/`paradox-eu5` share script behavior; `paradox-loc` handles localization and `paradox-gui` handles GUI text. `paradox-resource` handles verified resource configuration, and `paradox-shader` handles mixed shader/HLSL text. The client assigns the id; the server routes each request by it.
+
+Resource and shader modes currently have verified CK3 extensions only: `.shader`, `.fxh`, `.audio2`, music `.asset`, `.map`, `.heightmap`, `.terrain`, `.skin`, `.font`, `.lines`, `.vertical_borders`, `.particle2`, `.compound`, `.editordata` and `.particle`. Graphics `.asset` and `.modifierpack` retain script mode, including modifier-pack trigger features and animation-definition navigation. Resource requests read the open source and resolve existing paths through content overlays without adding a background scan. Completion uses local names and filesystem entries, with no gameplay keyword list. Shader outline and folding use a lexer that respects strings and comments; shader files receive no Jomini diagnostics, compiler validation or script formatting. Resource configurations receive structural checks and indentation formatting. These modes add no custom wire methods.
 
 ### Symbol lookup and rename
 
 Symbol identity includes its definition kind. Source priority applies within each kind, so a mod localization key does not hide a vanilla trait with the same name. Definition and reference requests use the schema and grammar at the cursor when the type is known. Definition results retain all same-kind override sites. Scope inference continues to rank and annotate candidates without removing them.
 
-Open script and localization documents are indexed from their current text. Send `didChange` before requesting completion, navigation or rename; a file watcher does not replace an open document's text. `didClose` restores the saved content or removes an unsaved-only definition. Watcher notifications also invalidate cached reference searches in dependency roots.
+Open script and localization documents are indexed from their current text. Send `didChange` before requesting completion, navigation or rename; a file watcher does not replace an open document's text. `didClose` restores the saved content or removes an unsaved-only definition. If background policy excludes the closed file, its temporary definitions and references are removed instead of reading it from disk. Watcher notifications also invalidate cached reference searches in dependency roots.
 
 For rename, declare standard `capabilities.workspace.workspaceEdit.documentChanges: true` and enforce each returned `TextDocumentEdit.textDocument.version`. Closed files carry a null version. Without this capability, rename returns `WorkspaceEdit.changes` only when all open sources match disk; otherwise the request fails and asks the user to save first. Rename rejects ambiguous symbol types, stale or unreadable source text, read-only targets and a target name already used by that kind. Graphics, GUI and nested symbol types whose reference forms are not fully indexed cannot be renamed. This includes CK3 faiths and laws, which are available for completion, hover, navigation and typed references. A declaration with several occurrences of its name on one line must be split across lines before rename.
 
@@ -168,6 +168,8 @@ interface ParadoxSettings {
   texturePreviewBackground?: "checkerboard" | "dark" | "light" | `#${string}`; // default checkerboard
   scopeInlayHints: boolean;
   indexAssets?: boolean;      // default true; index .asset definitions and references
+  indexGroups?: Partial<Record<"script" | "localization" | "gui" | "assets", boolean>>;
+  indexExclude?: string[];    // content-root-relative background exclusion globs
   hoverDetail?: "compact" | "standard" | "full"; // how much a hover shows; default "standard"
   calendar?: CalendarSetting | null;  // FALLBACK custom era calendar for date display (inlay hints + hover); absent = off.
                                //   A mod's own <mod>/.px-toolkit/calendar.json (same shape) wins for files under
@@ -182,7 +184,9 @@ interface ParadoxSettings {
 }
 ```
 
-`indexAssets` defaults to `true`. Set it to `false` to skip `.asset` definition and reference indexing across workspace mods, dependency mods and vanilla, including on-demand reference searches. Changing it through `paradox/configChanged` rebuilds the index without a restart. Open-file syntax features and on-demand texture previews remain available. Support for `.asset` indexing comes from the active game profile.
+`indexGroups` controls background parsing of `.txt` scripts, `.yml` localization, `.gui` GUI definitions and profile-supported `.asset` files. Omitted groups remain enabled. `indexAssets: false` also disables the assets group. `indexExclude` patterns are relative to each content root and apply to workspace mods, dependency mods, vanilla and lazy reference searches. Changing this policy through `paradox/configChanged` rebuilds the index; cache identities include the policy. Open documents still parse and supply their supported definitions and references while open. Closing an excluded document removes that temporary coverage. New resource formats remain on demand regardless of these groups.
+
+Any disabled group or exclusion marks coverage as limited. References and workspace symbols then cover indexed and open files only; missing-reference diagnostics are suppressed and workspace rename is rejected, including `prepareRename`. Enable all groups and remove exclusions to restore those checks. This policy does not change Tiger's own validation coverage or disable on-demand texture previews.
 
 `texturePreviewBackground` sets the display background for texture hover thumbnails: `checkerboard` (default), `dark`, `light`, or a six-digit hex color such as `#376694`. Invalid values use checkerboard. The server composites the background into its bounded PNG thumbnail, so clients need no custom hover styling. Changing it through `paradox/configChanged` affects subsequent hovers without rebuilding the index. Source textures are unchanged. VS Code shares this value with its DDS editors through `px.texturePreview.background`; the editor palette updates one workspace preference, and exported PNGs retain their original transparency.
 
@@ -915,6 +919,8 @@ interface there is part of this contract.
 | `paradox/progress` | notification | `{ phase, state: "start" \| "done", detail? }` — one coarse loading phase (`index`, `engine`, `guiStore`); `detail` carries the label, sent with `start` |
 
 `StatusPayload.tokensFromScriptDocs` and `tokensFromBundledDumps` distinguish a generated script dump from a bundled snapshot; with neither set, any tokens come from bundled wiki data. The optional `dataTypesSource` is `generated`, `bundled` or `none`. Generated data types can supplement bundled entries. These fields describe successfully loaded definitions, not just files found on disk, and do not certify that a dump matches the installed patch. Older servers can omit `dataTypesSource` and the `status` field of `paradox/reloadDocs`; clients should show an unknown source in that case.
+
+`StatusPayload.indexCoverage` is optionally `"full"` or `"limited"`; `indexCoverageMessage` explains disabled groups and exclusions. Display limited coverage beside index counts so a smaller result is not presented as a complete workspace search. An older server that omits these fields has unknown coverage.
 
 ## Client command ids
 

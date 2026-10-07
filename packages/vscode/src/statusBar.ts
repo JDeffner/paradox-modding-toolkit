@@ -95,6 +95,11 @@ export class PxStatusBar implements vscode.Disposable {
           : "✓ GUI template store built"
       );
     }
+    if (s.indexCoverage === "limited") {
+      lines.push(
+        `**Limited index:** ${s.indexCoverageMessage ?? "Some files are excluded from background indexing."}`
+      );
+    }
     lines.push(
       "",
       scriptDocs,

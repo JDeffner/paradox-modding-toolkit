@@ -165,6 +165,20 @@
           "light": "./media/fileicons/dds-light.svg",
           "dark": "./media/fileicons/dds-dark.svg"
         }
+      },
+      {
+        "id": "paradox-resource",
+        "aliases": [
+          "Paradox Resource"
+        ],
+        "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "paradox-shader",
+        "aliases": [
+          "Paradox Shader"
+        ],
+        "configuration": "./shader-language-configuration.json"
       }
     ],
     "grammars": [
@@ -236,6 +250,16 @@
       {
         "scopeName": "source.paradox-datafunction",
         "path": "./syntaxes/paradox-datafunction.tmLanguage.json"
+      },
+      {
+        "language": "paradox-resource",
+        "scopeName": "source.paradox-resource",
+        "path": "./syntaxes/paradox-resource.tmLanguage.json"
+      },
+      {
+        "language": "paradox-shader",
+        "scopeName": "source.paradox-shader",
+        "path": "./syntaxes/paradox-shader.tmLanguage.json"
       }
     ],
     "semanticTokenModifiers": [
@@ -1346,6 +1370,31 @@
         "command": "px.openMeshPreview",
         "title": "PX: Open 3D Preview",
         "icon": "$(symbol-structure)"
+      },
+      {
+        "command": "px.map.open",
+        "title": "PX: Open Map Viewer",
+        "icon": "$(globe)"
+      },
+      {
+        "command": "px.openParticleEditor",
+        "title": "PX: Open Particle Graph",
+        "icon": "$(type-hierarchy)"
+      },
+      {
+        "command": "px.openMediaPreview",
+        "title": "PX: Open Media Preview",
+        "icon": "$(play)"
+      },
+      {
+        "command": "px.openResourcePreview",
+        "title": "PX: Open Resource Preview",
+        "icon": "$(preview)"
+      },
+      {
+        "command": "px.indexing.exclude",
+        "title": "PX: Exclude from Background Indexing",
+        "icon": "$(exclude)"
       }
     ],
     "customEditors": [
@@ -1384,6 +1433,66 @@
           }
         ],
         "priority": "default"
+      },
+      {
+        "viewType": "px.mapTable",
+        "displayName": "Paradox Map Table",
+        "selector": [
+          {
+            "filenamePattern": "**/definition.csv"
+          },
+          {
+            "filenamePattern": "**/adjacencies.csv"
+          }
+        ],
+        "priority": "option"
+      },
+      {
+        "viewType": "px.particleEditor",
+        "displayName": "Paradox Particle Graph",
+        "selector": [
+          {
+            "filenamePattern": "*.particle2"
+          },
+          {
+            "filenamePattern": "*.compound"
+          }
+        ],
+        "priority": "option"
+      },
+      {
+        "viewType": "px.mediaPreview",
+        "displayName": "Paradox Media Preview",
+        "selector": [
+          {
+            "filenamePattern": "*.bank"
+          },
+          {
+            "filenamePattern": "*.bk2"
+          },
+          {
+            "filenamePattern": "*.ttf"
+          },
+          {
+            "filenamePattern": "*.otf"
+          },
+          {
+            "filenamePattern": "*.wav"
+          },
+          {
+            "filenamePattern": "*.ogg"
+          },
+          {
+            "filenamePattern": "*.mp3"
+          },
+          {
+            "filenamePattern": "*.mp4"
+          },
+          {
+            "filenamePattern": "*.webm"
+          }
+        ],
+        "priority": "option"
       }
     ],
     "walkthroughs": [
@@ -1824,6 +1933,69 @@
             "default": false,
             "scope": "window",
             "markdownDescription": "Enable experimental features, including Compatch. These tools are still in development. Disabling this setting keeps saved sessions and files but blocks Compatch actions."
+          },
+          "px.indexing.script": {
+            "type": "boolean",
+            "default": true,
+            "scope": "window",
+            "markdownDescription": "Index script files in the background for workspace completion and navigation. Turn off to parse only opened files. Reference results then cover indexed and open files, and workspace rename is unavailable when coverage is incomplete."
+          },
+          "px.indexing.localization": {
+            "type": "boolean",
+            "default": true,
+            "scope": "window",
+            "markdownDescription": "Index localization files in the background for workspace completion and navigation. Turn off to parse only opened files. Reference results then cover indexed and open files, and workspace rename is unavailable when coverage is incomplete."
+          },
+          "px.indexing.gui": {
+            "type": "boolean",
+            "default": true,
+            "scope": "window",
+            "markdownDescription": "Index GUI files in the background for workspace completion and navigation. Turn off to parse only opened files. Reference results then cover indexed and open files, and workspace rename is unavailable when coverage is incomplete."
+          },
+          "px.indexing.exclude": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "scope": "window",
+            "markdownDescription": "Files and folders excluded from background indexing, relative to each mod or game content root. Use one pattern per line, for example `history/characters/**` or `**/draft_*.txt`. Opened files still have editor features. These rules also limit reference searches. Use the Explorer action to exclude a selected file or folder."
+          },
+          "px.preload.map": {
+            "type": "boolean",
+            "default": false,
+            "scope": "window",
+            "markdownDescription": "Load map tools host code shortly after extension activation. Otherwise it loads on first use. This does not open a viewer, parse game files or start playback. Browser rendering code loads when its viewer opens."
+          },
+          "px.preload.particles": {
+            "type": "boolean",
+            "default": false,
+            "scope": "window",
+            "markdownDescription": "Load particle graph tools host code shortly after extension activation. Otherwise it loads on first use. This does not open a viewer, parse game files or start playback. Browser rendering code loads when its viewer opens."
+          },
+          "px.preload.media": {
+            "type": "boolean",
+            "default": false,
+            "scope": "window",
+            "markdownDescription": "Load media inspection host code shortly after extension activation. Otherwise it loads on first use. This does not open a viewer, parse game files or start playback. Browser rendering code loads when its viewer opens."
+          },
+          "px.preload.resources": {
+            "type": "boolean",
+            "default": false,
+            "scope": "window",
+            "markdownDescription": "Load resource previews host code shortly after extension activation. Otherwise it loads on first use. This does not open a viewer, parse game files or start playback. Browser rendering code loads when its viewer opens."
+          },
+          "px.media.vgmstreamPath": {
+            "type": "string",
+            "default": "",
+            "scope": "machine",
+            "markdownDescription": "Absolute path to your installed vgmstream-cli executable. Decodes individual samples from supported FMOD banks for playback. This does not reproduce FMOD events, transitions or mixing. Configure it through Toolkit Settings; personal paths stay in User storage."
+          },
+          "px.media.binkPlayerPath": {
+            "type": "string",
+            "default": "",
+            "scope": "machine",
+            "markdownDescription": "Absolute path to your installed RAD Bink player executable. Plays Bink 2 videos in the installed external player. The toolkit does not bundle a Bink decoder. Configure it through Toolkit Settings; personal paths stay in User storage."
           }
         }
       }
@@ -2538,6 +2710,26 @@
         {
           "command": "px.openMeshPreview",
           "when": "px.meshPreviewSupported"
+        },
+        {
+          "command": "px.map.open",
+          "when": "px.isCk3Workspace"
+        },
+        {
+          "command": "px.openParticleEditor",
+          "when": "px.isCk3Workspace"
+        },
+        {
+          "command": "px.openMediaPreview",
+          "when": "true"
+        },
+        {
+          "command": "px.openResourcePreview",
+          "when": "px.isCk3Workspace"
+        },
+        {
+          "command": "px.indexing.exclude",
+          "when": "px.isCk3Workspace"
         }
       ],
       "view/title": [
@@ -3280,6 +3472,31 @@
           "command": "px.openMeshPreview",
           "when": "px.meshPreviewSupported && resourceScheme == file && resourceExtname =~ /\\.(mesh|anim|asset|particle2)$/i",
           "group": "px_toolkit@2"
+        },
+        {
+          "command": "px.map.open",
+          "when": "px.mapToolsSupported && resourceScheme == file && resourceExtname =~ /\\.(csv|map|heightmap|terrain|png)$/i",
+          "group": "px.fileTools"
+        },
+        {
+          "command": "px.openParticleEditor",
+          "when": "px.particleToolsSupported && resourceScheme == file && resourceExtname =~ /\\.(particle2|compound)$/i",
+          "group": "px.fileTools"
+        },
+        {
+          "command": "px.openMediaPreview",
+          "when": "resourceScheme == file && resourceExtname =~ /\\.(bank|bk2|ttf|otf|wav|ogg|mp3|mp4|webm)$/i",
+          "group": "px.fileTools"
+        },
+        {
+          "command": "px.openResourcePreview",
+          "when": "px.resourceToolsSupported && resourceScheme == file && resourceExtname =~ /\\.(asset|audio2|font|skin|lines|vertical_borders|modifierpack|shader|fxh|terrain|heightmap|map)$/i",
+          "group": "px.fileTools"
+        },
+        {
+          "command": "px.indexing.exclude",
+          "when": "px.isCk3Workspace && resourceScheme == file",
+          "group": "px.fileTools"
         }
       ],
       "webview/context": [
@@ -3342,6 +3559,28 @@
           "command": "px.copyNameFromView",
           "when": "webviewId == px.coaDesigner && webviewSection == px.coaDefinition && pxDefinitionId",
           "group": "3_copy@1"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "command": "px.map.open",
+          "when": "px.mapToolsSupported && resourceScheme == file && resourceExtname =~ /\\.(csv|map|heightmap|terrain|png)$/i",
+          "group": "px.fileTools"
+        },
+        {
+          "command": "px.openParticleEditor",
+          "when": "px.particleToolsSupported && resourceScheme == file && resourceExtname =~ /\\.(particle2|compound)$/i",
+          "group": "px.fileTools"
+        },
+        {
+          "command": "px.openMediaPreview",
+          "when": "resourceScheme == file && resourceExtname =~ /\\.(bank|bk2|ttf|otf|wav|ogg|mp3|mp4|webm)$/i",
+          "group": "px.fileTools"
+        },
+        {
+          "command": "px.openResourcePreview",
+          "when": "px.resourceToolsSupported && resourceScheme == file && resourceExtname =~ /\\.(asset|audio2|font|skin|lines|vertical_borders|modifierpack|shader|fxh|terrain|heightmap|map)$/i",
+          "group": "px.fileTools"
         }
       ]
     },

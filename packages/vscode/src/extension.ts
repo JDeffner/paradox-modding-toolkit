@@ -112,6 +112,7 @@ import { canonicalConfigPath, indexConfigWatchPatterns, resolveConfigPath } from
 import { hasDesignerFiles, type FlagRoot } from "./webviews/flagBuilder/database";
 import { DdsPreviewProvider } from "./ddsEditor";
 import { registerMeshPreview } from "./meshEditor";
+import { refreshFileToolContexts, registerFileTools } from "./fileTools";
 import { registerDefinitionContext } from "./definitionContext";
 import { convertImagesCommand } from "./imageConvert";
 import { buildModReport, modReportCommand } from "./modReport";
@@ -236,6 +237,8 @@ function toSettings(c: PxConfig): ParadoxSettings {
     workspaceMods: c.workspaceMods,
     locLanguage: c.locLanguage,
     indexAssets: c.indexAssets,
+    indexGroups: c.indexGroups,
+    indexExclude: c.indexExclude,
     scopeInlayHints: c.scopeInlayHints,
     completionMode: c.completionMode,
     texturePreviewBackground: c.texturePreviewBackground,
@@ -264,6 +267,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const flavor = tigerFlavorFor(c.gameId);
     if (!flavor) c.tigerPath = null;
     else if (!c.tigerPath) c.tigerPath = findDownloadedTiger(storageDir, flavor);
+    refreshFileToolContexts(c);
     return c;
   };
 
@@ -654,6 +658,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       { scheme: "file", pattern: "**/*.particle2" },
       { language: "paradox-loc", scheme: "file" },
       { language: "paradox-gui", scheme: "file" },
+      { language: "paradox-resource", scheme: "file" },
+      { language: "paradox-shader", scheme: "file" },
       // Descriptor and format-doc files are jomini script too. They reach the
       // server for folding and the outline only — every other handler keys off
       // the script ids / `paradox-gui` / `paradox-loc` and returns nothing for
@@ -958,6 +964,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     () => client,
     () => cfg
   );
+  registerFileTools(context, () => cfg, log);
 
   // ---- overview suite --------------------------------------------------------
 

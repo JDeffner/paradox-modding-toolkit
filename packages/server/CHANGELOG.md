@@ -8,6 +8,8 @@ changes. Before the split it moved inside the extension's version (up to
 
 ## Unreleased
 
+- Apply background parsing groups and exclusions to all roots, watchers, caches and lazy references. Keep current open documents available, remove excluded-file coverage on close, and disable missing-reference diagnostics and workspace rename while coverage is limited.
+- Add on-demand CK3 resource configuration and separate mixed shader/HLSL language modes, with path completion/navigation, outlines and folding. Retain modifier-pack trigger features and animation-definition links; shader text receives no Jomini diagnostics or script formatting. Keep unverified game profiles explicit.
 - Add bounded PDX mesh and animation decoding, modern particle graph parsing, and read-only CK3 preview and usage requests. Resolve materials, imported animation sets, owners and resources from current source text and content roots, with an independent vanilla baseline. Unsupported clips and particle nodes report their limits without inventing output. Victoria 3 and EU5 return an explicit unsupported result until their workflows are verified.
 
 ## 0.3.8 (upcoming)

@@ -387,6 +387,10 @@ Replace any absolute path in a recorded `build` label with a portable label befo
 
 ## Configuring a big workspace
 
+`px.indexing.script`, `px.indexing.localization`, `px.indexing.gui` and `px.indexAssets` control background parsing groups. `px.indexing.exclude` accepts paths and globs relative to each content root; the Explorer's **Exclude from Background Indexing** action adds a selected path. These controls apply to all roots and lazy reference searches. An excluded file still works when opened, and its temporary index entries disappear on close. Limited coverage is shown in status; workspace references and symbols are partial, missing-reference checks are suppressed and workspace rename is unavailable. These settings reduce coverage deliberately; they do not change Tiger's inputs. Their cache identity prevents reuse of an index built under another policy.
+
+The additional resource and shader formats are parsed on demand. Map, particle, media and resource tools use separate host bundles loaded on first use, plus browser bundles loaded when their panels open. `px.preload.map`, `.particles`, `.media` and `.resources` optionally load those host bundles after startup. Preload does not scan files, open panels, decode media or load browser bundles. It reports load failures and can be retried on use. These controls have no measured speed or memory claim; compare the same workspace and policy when recording performance history.
+
 In rough order of effect:
 
 - **`px.excludedMods`** drops workspace mod folders from indexing entirely (no
@@ -424,8 +428,8 @@ to `"save"`.
 
 ## What VS Code itself indexes
 
-The toolkit's index never reads binary files: the definition scan walks the
-schema folders with an extension filter (`.txt`, `.yml`, `.gui`), and the file
+The toolkit's background index never reads binary files: the definition scan walks the
+schema folders with an extension filter (`.txt`, `.yml`, `.gui`, and profile-supported `.asset`), and the file
 watchers glob the same extensions. A `.dds` never enters it.
 
 VS Code's own machinery is a different story. The built-in search and file

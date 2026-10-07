@@ -42,6 +42,8 @@ export interface PxConfig {
   excludedMods: string[];
   locLanguage: string;
   indexAssets: boolean;
+  indexGroups?: Partial<Record<"script" | "localization" | "gui" | "assets", boolean>>;
+  indexExclude?: string[];
   scopeInlayHints: boolean;
   hoverDetail: "compact" | "standard" | "full";
   completionMode: "minimal" | "examples" | "names";
@@ -382,6 +384,12 @@ export function readConfig(resource?: vscode.Uri): PxConfig {
     locLanguage: (cfg.get<string>("locLanguage") ?? "english").trim().toLowerCase() || "english",
     scopeInlayHints: cfg.get<boolean>("scopeInlayHints") ?? false,
     indexAssets: cfg.get<boolean>("indexAssets") ?? true,
+    indexGroups: {
+      script: cfg.get<boolean>("indexing.script") ?? true,
+      localization: cfg.get<boolean>("indexing.localization") ?? true,
+      gui: cfg.get<boolean>("indexing.gui") ?? true,
+    },
+    indexExclude: sanitizeStringList(cfg.get("indexing.exclude")),
     hoverDetail: cfg.get<"compact" | "standard" | "full">("hover.detail") ?? "standard",
     completionMode: cfg.get<"minimal" | "examples" | "names">("completion.mode") ?? "minimal",
     texturePreviewBackground: readTexturePreviewBackground(cfg.get("texturePreview.background")),
