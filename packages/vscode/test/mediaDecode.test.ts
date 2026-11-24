@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,7 +13,9 @@ vi.mock("node:child_process", () => ({ spawn: vi.fn() }));
 describe("optional bank sample decoding", () => {
   let directory: string, source: string, cache: string;
   beforeEach(async () => {
-    directory = await mkdtemp(join(process.cwd(), ".local/artifacts/media-test-"));
+    const artifacts = join(process.cwd(), ".local/artifacts");
+    await mkdir(artifacts, { recursive: true });
+    directory = await mkdtemp(join(artifacts, "media-test-"));
     source = join(directory, "input.bank");
     cache = join(directory, "cache");
     await writeFile(source, bankFixture(fsbFixture()));
@@ -22,7 +24,7 @@ describe("optional bank sample decoding", () => {
   afterEach(async () => {
     await rm(directory, { recursive: true, force: true });
   });
-  function decoder(action: "success" | "failure" | "hang" | "invalid") {
+  function decoder(action: "success" | "failure" | "hang" | "invalid" | "startupError") {
     const child = Object.assign(new EventEmitter(), {
       stdout: new PassThrough(),
       stderr: new PassThrough(),
@@ -36,6 +38,13 @@ describe("optional bank sample decoding", () => {
     vi.mocked(spawn).mockImplementation(() => {
       setTimeout(() => {
         if (action === "hang") return;
+        if (action === "startupError") {
+          child.emit("error", new Error("Cannot start decoder"));
+          child.stdout.end();
+          child.stderr.end();
+          child.emit("close", -1);
+          return;
+        }
         child.stdout.end(
           action === "success" ? wavFixture() : action === "invalid" ? Buffer.from("not wav") : undefined
         );
@@ -106,12 +115,7 @@ describe("optional bank sample decoding", () => {
     expect(await readdir(cache)).toEqual([]);
   });
   it("reports executable startup errors", async () => {
-    const child = decoder("hang");
-    setTimeout(() => {
-      child.emit("error", new Error("Cannot start decoder"));
-      child.stdout.end();
-      child.emit("close", -1);
-    }, 5);
+    decoder("startupError");
     await expect(decodeBankSample(options())).rejects.toThrow("Cannot start decoder");
   });
   it("rejects successful processes that do not produce WAV", async () => {
@@ -127,9 +131,10 @@ describe("optional bank sample decoding", () => {
   it("kills decoding on cancellation and clears temporary files", async () => {
     const child = decoder("hang"),
       controller = new AbortController();
-    const decoding = decodeBankSample({ ...options(), signal: controller.signal });
-    setTimeout(() => controller.abort(), 30);
-    await expect(decoding).rejects.toThrow();
+    const decoding = expect(decodeBankSample({ ...options(), signal: controller.signal })).rejects.toThrow();
+    await vi.waitFor(() => expect(spawn).toHaveBeenCalledOnce());
+    controller.abort();
+    await decoding;
     expect(child.kill).toHaveBeenCalled();
     expect(await readdir(cache)).toEqual([]);
   });

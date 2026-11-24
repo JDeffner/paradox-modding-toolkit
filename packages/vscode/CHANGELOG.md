@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (prerelease)
+
+Preview of the new file tools and indexing controls. Built on Toolkit 0.6.0. Focused CK3 checks cover the workflows below. Hands-on testing on a range of mods is still limited.
 
 - Add background parsing group switches, folder/file exclusions and limited-coverage status. Open excluded files retain text intelligence; partial workspace indexes disable missing-reference checks and workspace rename. Load optional file-tool host bundles on first use, with opt-in host preload.
 - Add CK3 Map Tools with province/river/source-heightmap inspection and definition/adjacency table edits, plus a Particle Node Editor for `.particle2`/`.compound` graphs and companion layouts. Preserve current text and native undo, reject stale edits, and keep reference files read-only. Packed heightmaps are not reconstructed.
@@ -8,19 +10,16 @@
 - Use themed dropdown menus with visible chevrons in 3D Preview, patch review and dynasty quotation settings. Rework the 3D inspector around parts, materials and texture inspection; add middle-button pan, a clearer Fit to view icon and front-facing particle defaults. Open / edit offers the relevant source, model, animation and texture files with import guidance, path copying, file reveal and system-default-app opening. Prevent hidden tooltip fallbacks from expanding scrollable panels.
 - Exclude `.git` worktree link files as well as repository folders from default Workshop uploads. Existing `.pxignore` files keep their rules; change `.git/` to `.git` to exclude both.
 - Add 3D Preview for CK3 meshes, ordinary skeletal animations and supported `.particle2` effects. Play, pause and seek clips, including imported animation sets; inspect materials, LODs, UVs, bones, resource origins and source links. Compare with vanilla, refresh after exports or unsaved source edits, and save PNGs. Open previews from Project, asset hovers, definition rows and file menus. Shared controls and a collapsible inspector keep help and detailed limits out of the viewport. Additive layers, full entity assembly and unsupported particle nodes remain explicit limitations.
-- Group Wiki references by topic, open search matches at their section or card, and carry queries into Examples Wiki for the selected reference game. Add Back and Forward, saved reading positions and filters, page contents, and content-submission links. Keep article edit dates and discard outdated Mod Report replies.
-- Shorten GitHub issue forms, make version details optional, and allow feature requests with only a title. Add a Wiki-content form with page and game context.
 
-## Unreleased
+## 0.6.0
 
-- Replace the website's shared-link preview with a charcoal-and-gold feature card showing real editor captures, supported games and product details.
-
-## 0.6.0 (upcoming; preview 0.5.5)
-
-Toolkit 0.5.5 is the opt-in prerelease of the upcoming 0.6.0 update. These changes cover all work since the published 0.5.0 release, including the unpublished 0.5.2 draft. Compatch features remain experimental and off by default.
+This release includes changes since 0.5.0. Most were first available in the 0.5.5 preview. Compatch remains experimental and off by default.
 
 ### Game references and script editing
 
+- Update CK3 completions, hovers, navigation and generated snippets for 1.21.0 Florin (Silk & Silver), including trade goods, districts, roads and prosperity. Add the Florin Workshop compatibility tag. For deep validation, select any Tiger-compatible executable in Toolkit Settings under Validation. Accurate Florin reports require a validator that supports CK3 1.21.
+- Use the installed game's dynasty perk modifier key for new perks. Leave the spelling in existing perks intact when editing them.
+- Group Wiki references by topic, open search matches at their section or card, and carry queries into Examples Wiki for the selected reference game. Add Back and Forward, saved reading positions and filters, page contents, and content-submission links. Keep article edit dates and discard outdated Mod Report replies.
 - Refresh bundled CK3 script documentation and GUI data types for Crozier 1.20.0.2, generated with no mods enabled. Index standalone faiths, rites, tenets, laws and law groups while retaining older nested definitions.
 - Distinguish definitions, variables, scope chains, conditions and actions with bold declarations and built-in theme colors. Preserve user color overrides and identify data objects and functions inside GUI and localization expressions.
 - Provide completion, hover and signature help across multiline GUI bindings. Correct weighted reference colors, EU5 entry-mode declaration colors and saved-scope prefix colors during indexing.
@@ -86,14 +85,18 @@ The bounded Lantern faith and mask workflow has user-confirmed acceptance agains
 
 - Add Compatibility Patch for ordered mod sets. Save contribution, field and manual decisions with the patch, reopen affected choices after source changes and keep local folders in User settings.
 - Review complete generated files, preserve independent output edits with three-way updates and restore journaled writes. Invalidate previews when linked workspace paths or output files change. Unsupported loading rules require manual work.
-- Keep mod-to-mod runtime acceptance deferred for this release. Victoria 3 and EU5 gameplay and Workshop publication are outside this release's acceptance coverage. Province Painter and Artifact Creator are not part of this preview.
+- Mod-to-mod gameplay acceptance, Victoria 3 and EU5 gameplay testing, and live Workshop publishing checks remain deferred. Province Painter and the Artifact Creator remain in development.
 
 ### Packages and release preparation
 
 - Move the `pxtk` executable, local MCP tools and portable skill/plugin into the separate `paradox-toolkit-cli` project. Retain shared scaffold rendering, game discovery, Tiger handling and the external CLI contract in the server and protocol packages.
 - Report malformed Tiger output and process failures as validation failures. Bound validation time and output, and stop when a declared dependency descriptor is missing.
-- Prepare Toolkit 0.5.5 as a prerelease of this upcoming 0.6.0 update. Keep server 0.3.8 and protocol 0.2.8 independently versioned. New prerelease npm versions use `next`, stable versions use `latest`. Discord prereleases mention only the dedicated prerelease role; stable announcements retain the stable role.
+- Update the language server to 0.3.9 and ship protocol 0.2.8. Stable npm packages use the `latest` channel and preview builds use `next`.
 
+### Website and feedback
+
+- Shorten GitHub issue forms, make version details optional, and allow feature requests with only a title. Add a Wiki-content form with page and game context.
+- Replace the website's shared-link preview with a charcoal-and-gold feature card showing real editor captures, supported games and product details.
 - Lead the website with completion, the Coat of Arms Designer and Steam Workshop publishing. Add a larger wordmark, scroll-responsive navigation, image overlays and wiki page update dates with revision-history links. Reserve link arrows for external destinations.
 
 - Add an independently deployable toolkit website with a product tour, searchable handbook, release notes, visual identity, credits and recorded workflows. Keep published and preview features clearly labelled.
