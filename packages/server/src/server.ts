@@ -1257,7 +1257,11 @@ async function buildIndex(): Promise<void> {
   clearPathCaches();
   calendarByRoot.clear();
   refreshProjectPolicies();
-  schema = loadSchema([...(settings.modPath ? [settings.modPath] : []), ...workspaceModRoots()], log);
+  schema = loadSchema(
+    [...(settings.modPath ? [settings.modPath] : []), ...workspaceModRoots()],
+    log,
+    settings.gamePath
+  );
   indexingPolicy = normalizeIndexingPolicy(settings);
   indexSchema = {
     ...schema,
