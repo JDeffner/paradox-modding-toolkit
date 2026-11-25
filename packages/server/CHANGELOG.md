@@ -8,7 +8,7 @@ changes. Before the split it moved inside the extension's version (up to
 
 ## 0.3.10
 
-Ships with the Toolkit 0.7.0 prerelease.
+Ships with the Toolkit 0.6.1 prerelease.
 
 - Apply background parsing groups and exclusions to all roots, watchers, caches and lazy references. Keep current open documents available, remove excluded-file coverage on close, and disable missing-reference diagnostics and workspace rename while coverage is limited.
 - Add on-demand CK3 resource configuration and separate mixed shader/HLSL language modes, with path completion/navigation, outlines and folding. Retain modifier-pack trigger features and animation-definition links; shader text receives no Jomini diagnostics or script formatting. Keep unverified game profiles explicit.

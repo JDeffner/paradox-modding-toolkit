@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.7.0 (prerelease)
+## 0.6.1 (prerelease)
 
 Preview of the new file tools and indexing controls. Built on Toolkit 0.6.0. Focused CK3 checks cover the workflows below. Hands-on testing on a range of mods is still limited.
 

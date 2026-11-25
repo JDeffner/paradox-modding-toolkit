@@ -411,14 +411,14 @@ The baseline and candidate indexed the same CK3 1.21.0 installation and Cultivat
 
 The automated test suite ran concurrently, and disk-cache state was uncontrolled. These timings do not establish a speed change.
 
-### 0.7.0 preview against 0.6.0 stable (2026-11-24)
+### 0.6.1 preview against 0.6.0 stable (2026-11-24)
 
 Both builds indexed the same CK3 1.21.0.3 installation and Cultivation workspace with all background groups enabled. Each indexed 583,451 definitions and used 316 MB of post-GC heap.
 
 | Toolkit build | Indexing | Cold completion | Warm completion | Peak RSS |
 | --- | ---: | ---: | ---: | ---: |
 | 0.6.0 stable | 10.68 s | 177 ms | 9 ms | 977 MB |
-| 0.7.0 preview | 9.38 s | 166 ms | 9 ms | 859 MB |
+| 0.6.1 preview | 9.38 s | 166 ms | 9 ms | 859 MB |
 
 One run per build. OS disk caches and desktop background load were uncontrolled.
 

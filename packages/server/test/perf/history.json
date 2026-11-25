@@ -2326,7 +2326,7 @@
       "note": "One sequential run per build on the same workspace. OS disk caches and desktop background load were uncontrolled."
     },
     {
-      "version": "0.7.0-preview",
+      "version": "0.6.1-preview",
       "recordedAt": "2026-11-24",
       "workspace": "florin-release-perf.code-workspace",
       "roots": 2,
