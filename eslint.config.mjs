@@ -105,7 +105,7 @@ export default tseslint.config(
       "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }],
       // The eval and budget suites print their measurements on purpose; those
-      // numbers are the deliverable (see AGENTS.md "Testing philosophy").
+      // numbers are the deliverable (see AGENTS.md "Build, test, verify").
       "no-console": "off",
     },
   },
@@ -113,6 +113,23 @@ export default tseslint.config(
     // Plain-Node build scripts, outside the app tsconfig.
     files: ["**/*.mjs"],
     ...tseslint.configs.disableTypeChecked,
+  },
+  {
+    // Server and protocol modules must stay plain-Node and browser-testable.
+    files: ["packages/server/src/**/*.ts", "packages/protocol/src/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "vscode",
+              message: "Server and protocol modules must not import vscode; keep them plain-Node testable.",
+            },
+          ],
+        },
+      ],
+    },
   },
   {
     // Webview bodies are serialized to the browser as strings; the panel files

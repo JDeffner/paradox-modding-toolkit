@@ -64,27 +64,18 @@ export class MeshPreviewProvider implements vscode.CustomReadonlyEditorProvider<
   }
 }
 
-export function registerMeshPreview(
+export function createMeshTools(
   context: vscode.ExtensionContext,
   getClient: GetClient,
   getConfig: GetConfig
-): void {
-  const updateSupport = () => {
-    void vscode.commands.executeCommand(
-      "setContext",
-      "px.meshPreviewSupported",
-      !!metaFor(getConfig().gameId).meshPreview
-    );
-  };
-  updateSupport();
-  context.subscriptions.push(
-    vscode.workspace.onDidChangeConfiguration(updateSupport),
-    vscode.window.registerCustomEditorProvider(
-      VIEW_TYPE,
-      new MeshPreviewProvider(context, getClient, getConfig),
-      { webviewOptions: { retainContextWhenHidden: true }, supportsMultipleEditorsPerDocument: true }
-    ),
-    vscode.commands.registerCommand("px.openMeshPreview", async (arg?: unknown) => {
+): {
+  provider: vscode.CustomReadonlyEditorProvider<MeshDocument>;
+  open(arg?: unknown): Promise<void>;
+  dispose(): void;
+} {
+  return {
+    provider: new MeshPreviewProvider(context, getClient, getConfig),
+    async open(arg?: unknown): Promise<void> {
       try {
         const cfg = getConfig();
         if (!metaFor(cfg.gameId).meshPreview) {
@@ -125,7 +116,32 @@ export function registerMeshPreview(
       } catch (error) {
         void vscode.window.showErrorMessage(`3D preview: ${errorText(error)}`);
       }
-    })
+    },
+    dispose() {},
+  };
+}
+
+export function registerMeshPreview(
+  context: vscode.ExtensionContext,
+  getClient: GetClient,
+  getConfig: GetConfig
+): void {
+  const tools = createMeshTools(context, getClient, getConfig);
+  const updateSupport = () => {
+    void vscode.commands.executeCommand(
+      "setContext",
+      "px.meshPreviewSupported",
+      !!metaFor(getConfig().gameId).meshPreview
+    );
+  };
+  updateSupport();
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration(updateSupport),
+    vscode.window.registerCustomEditorProvider(VIEW_TYPE, tools.provider, {
+      webviewOptions: { retainContextWhenHidden: true },
+      supportsMultipleEditorsPerDocument: true,
+    }),
+    vscode.commands.registerCommand("px.openMeshPreview", (arg?: unknown) => tools.open(arg))
   );
 }
 
@@ -142,6 +158,7 @@ class MeshPreviewHost {
   private readonly revisions: Record<MeshSide, number> = { current: 0, vanilla: 0 };
   private dependencies = new Set<string>();
   private selectedName: string | undefined;
+  private selectedKind: string | undefined;
   private selectedAnimation: string | undefined;
   private selectedMeshUri: string | undefined;
   private compare = false;
@@ -273,6 +290,7 @@ class MeshPreviewHost {
         {
           uri: this.uri.toString(),
           ...(this.selectedName === undefined ? {} : { name: this.selectedName }),
+          ...(this.selectedKind === undefined ? {} : { kind: this.selectedKind }),
           ...(this.selectedAnimation === undefined ? {} : { animation: this.selectedAnimation }),
           ...(this.selectedMeshUri === undefined ? {} : { meshUri: this.selectedMeshUri }),
           ...(side === "vanilla" ? { vanilla: true } : {}),
@@ -302,6 +320,7 @@ class MeshPreviewHost {
       if (side === "current" && result.choices && !result.scene) {
         this.choices = result.choices;
         this.selectedName = undefined;
+        this.selectedKind = undefined;
         this.selectedMeshUri = undefined;
         delete this.scenes.current;
         this.sceneDependencies.current = result.dependencies ?? [];
@@ -400,9 +419,11 @@ class MeshPreviewHost {
       case "choose":
         if (
           typeof message.name !== "string" ||
+          (message.kind !== undefined && typeof message.kind !== "string") ||
           !this.choices.some(
             (choice) =>
               choice.name === message.name &&
+              (message.kind === undefined || choice.kind === message.kind) &&
               choice.animation === message.animation &&
               (/\.anim$/i.test(this.uri.path)
                 ? choice.source.uri === message.meshUri
@@ -411,6 +432,7 @@ class MeshPreviewHost {
         )
           return;
         this.selectedName = message.name;
+        this.selectedKind = message.kind;
         this.selectedMeshUri = message.meshUri;
         this.selectedAnimation = message.animation ?? this.selectedAnimation;
         this.scenes = {};
@@ -447,6 +469,7 @@ class MeshPreviewHost {
         }
         this.selectedMeshUri = uri.toString();
         this.selectedName = undefined;
+        this.selectedKind = undefined;
         this.choices = [];
         this.scenes = {};
         delete this.sceneDependencies.current;

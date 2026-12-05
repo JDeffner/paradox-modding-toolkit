@@ -3058,4 +3058,69 @@ describe.skipIf(!hasServer)("LSP smoke: client capability object", () => {
       })
     ).toEqual([]);
   });
+
+  it("renames localization declarations over the wire and drops transient non-active-language loc keys on close", async () => {
+    const key = "px_loc_rename_title";
+    const renamed = "px_loc_renamed_title";
+    const loc = path.join(modDir, "localization/english/px_rename_l_english.yml");
+    const usage = path.join(modDir, "common/decisions/px_loc_rename.txt");
+    const german = path.join(modDir, "localization/german/px_transient_l_german.yml");
+    const locUri = toUri(loc);
+    const germanUri = toUri(german);
+    const localization = `l_english:\r\n ${key}:7 "Keep title" # keep\r\n`;
+    const script = `px_loc_probe = {\r\n title = ${key}\r\n}\r\n`;
+    const germanText = `l_german:\n px_german_only_transient_key:0 "Nur Deutsch"\n`;
+    const files: string[] = [];
+    const write = async (file: string, text: string) => {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, "\uFEFF" + text);
+      files.push(file);
+      await conn.sendNotification("workspace/didChangeWatchedFiles", {
+        changes: [{ uri: toUri(file), type: 1 }],
+      });
+    };
+    try {
+      await write(loc, localization);
+      await write(usage, script);
+      await conn.sendNotification("textDocument/didOpen", {
+        textDocument: { uri: locUri, languageId: "paradox-loc", version: 4, text: localization },
+      });
+      const params = { textDocument: { uri: locUri }, position: { line: 1, character: 2 } };
+      expect(await conn.sendRequest("textDocument/prepareRename", params)).toEqual({
+        start: { line: 1, character: 1 },
+        end: { line: 1, character: 1 + key.length },
+      });
+      const result = await conn.sendRequest<WorkspaceEdit>("textDocument/rename", {
+        ...params,
+        newName: renamed,
+      });
+      const edits = result.documentChanges as TextDocumentEdit[];
+      expect(edits.map((e) => decodeURIComponent(e.textDocument.uri).toLowerCase()).sort()).toEqual(
+        [locUri, toUri(usage)].map((u) => decodeURIComponent(u).toLowerCase()).sort()
+      );
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri: locUri } });
+
+      // Non-active-language loc file: indexed while open, cleaned up completely on close.
+      await write(german, germanText);
+      await conn.sendNotification("textDocument/didOpen", {
+        textDocument: { uri: germanUri, languageId: "paradox-loc", version: 1, text: germanText },
+      });
+      const whileOpen = await conn.sendRequest<{ name: string }[]>("workspace/symbol", {
+        query: "px_german_only_transient_key",
+      });
+      expect(whileOpen.some((s) => s.name === "px_german_only_transient_key")).toBe(true);
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri: germanUri } });
+      const afterClose = await conn.sendRequest<{ name: string }[]>("workspace/symbol", {
+        query: "px_german_only_transient_key",
+      });
+      expect(afterClose.some((s) => s.name === "px_german_only_transient_key")).toBe(false);
+    } finally {
+      for (const file of files) {
+        fs.rmSync(file, { force: true });
+        await conn.sendNotification("workspace/didChangeWatchedFiles", {
+          changes: [{ uri: toUri(file), type: 3 }],
+        });
+      }
+    }
+  });
 });

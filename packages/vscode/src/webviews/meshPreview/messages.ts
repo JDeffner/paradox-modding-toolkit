@@ -10,7 +10,7 @@ export type AppToHost =
   | { type: "ready" | "refresh" }
   | { type: "openFile"; side: MeshSide; partId?: string; slot?: string }
   | { type: "compare"; enabled: boolean }
-  | { type: "choose"; name: string; meshUri?: string; animation?: string }
+  | { type: "choose"; name: string; kind?: string; meshUri?: string; animation?: string }
   | { type: "animation"; id: string | undefined }
   | { type: "chooseMesh" }
   | { type: "openSource"; source: MeshSource }

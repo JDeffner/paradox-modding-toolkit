@@ -266,7 +266,7 @@ coa_designer_single_centre = {
 });
 
 const vic3 = devPath("gamePath", "vic3");
-describe.skipIf(!vic3)("vanilla Victoria 3 corpus", () => {
+describe.skipIf(!vic3 || !fs.existsSync(vic3))("vanilla Victoria 3 corpus", () => {
   it("parses every coa file with numeric instances and known color forms", () => {
     const dir = path.join(vic3!, "common", "coat_of_arms", "coat_of_arms");
     let flags = 0;

@@ -27,7 +27,7 @@ This is a beta. Check generated content in the game before publishing it. After 
 
 Toolkit 0.6.0 adds CK3 1.21 Florin support for Silk & Silver. Completion, hover help and navigation cover trade goods, districts, roads and prosperity. See the [changelog](CHANGELOG.md).
 
-The 0.6.1 prerelease adds CK3 3D preview, map and particle editors, font and media viewers, resource navigation and background indexing controls. The new tools have had limited hands-on testing. Try them on a copy of a mod. [Prerelease notes](https://github.com/JDeffner/paradox-modding-toolkit/releases/tag/v0.6.1).
+The 0.6.2 prerelease builds on 0.6.1 with CK3 3D preview, map and particle editors, font and media viewers, resource navigation, background indexing controls, localization declaration rename and reliability/bundle-size hardening. The new tools have had limited hands-on testing. Try them on a copy of a mod. [Prerelease notes](https://github.com/JDeffner/paradox-modding-toolkit/releases/tag/v0.6.2).
 
 ## At the cursor
 

@@ -32,8 +32,16 @@ export const ck3Meta: GameMeta = {
     // animations.modifierpack values name children of these groups in
     // portrait_modifiers/00_animation_expressions.txt and 00_animation_props.txt.
     modifierAnimationFields: {
-      animations: { kind: "portrait_modifier_group", group: "animations" },
-      animations_props: { kind: "portrait_modifier_group", group: "animations_props" },
+      animations: {
+        kind: "portrait_modifier_group",
+        group: "animations",
+        folders: ["gfx/portraits/portrait_modifiers"],
+      },
+      animations_props: {
+        kind: "portrait_modifier_group",
+        group: "animations_props",
+        folders: ["gfx/portraits/portrait_modifiers"],
+      },
     },
     map: {
       configPaths: [
@@ -112,7 +120,13 @@ export const ck3Meta: GameMeta = {
   uiFont: "fonts/Gitan/GitanLatin-Regular.otf",
   guiTextMetrics: GITAN_MEASURED_METRICS,
   scaffolds: CK3_SCAFFOLDS,
-  tiger: { binaryName: "ck3-tiger", repoSlug: "amtep/tiger", confName: "ck3-tiger.conf" },
+  formatDocs: true,
+  tiger: {
+    binaryName: "ck3-tiger",
+    repoSlug: "amtep/tiger",
+    confName: "ck3-tiger.conf",
+    storageSubdir: "tiger",
+  },
   // Visual creators. Every row is backed by a folder the schema table already
   // indexes and a shape read out of the game's own files:
   //   trait          common/traits, documented by common/traits/_traits.info

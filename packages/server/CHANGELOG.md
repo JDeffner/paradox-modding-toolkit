@@ -6,6 +6,16 @@ changes. Before the split it moved inside the extension's version (up to
 0.3.2); that history is in the extension changelog
 (`packages/vscode/CHANGELOG.md`).
 
+## 0.3.11
+
+Ships with the Toolkit 0.6.2 prerelease.
+
+- Allow `paradox-loc` declarations to initiate safe rename (`textDocument/prepareRename` and `textDocument/rename`), and remove transient definitions when closing non-active-language localization files.
+- Evaluate local CommonJS migration artifacts directly from their trust-hashed captured bytes instead of reopening from disk.
+- Fix PascalCase `InputPins`/`OutputPins` rename propagation and reject cyclic links in the particle graph editor.
+- Pre-filter active animation tracks per channel to avoid quadratic sparse-clip stalls, bound `.asset`/`.particle2` disk reads before allocation, disambiguate same-name `pdxmesh`/`entity` preview selections by `kind`, and align `paradox/meshUsages` coverage warnings with `indexingPolicy`.
+- Remove the script parser's dependency on the global game registry and extract modular mesh, GUI and overview request handlers from `server.ts`.
+
 ## 0.3.10
 
 Ships with the Toolkit 0.6.1 prerelease.

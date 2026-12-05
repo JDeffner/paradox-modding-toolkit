@@ -60,57 +60,14 @@ import {
   type LocTextParams,
   type LookupLocParams,
   type ModFileChangeParams,
-  type ModScopedParams,
   type ReloadDocsParams,
   type ReloadDocsResult,
-  eventBannerRequest,
-  eventDetailRequest,
   exampleWikiRequest,
   exampleWikiEntryRequest,
   exampleWikiVariableKinds,
   type ExampleWikiEntryParams,
   type ExampleWikiParams,
   type ExampleWikiKind,
-  dynastyTreeRequest,
-  eventGraphRequest,
-  eventValueOptionsRequest,
-  eventVocabularyRequest,
-  definitionFormRequest,
-  definitionEditRequest,
-  modifierFormatsRequest,
-  type ModifierFormatsParams,
-  type DefinitionFormParams,
-  type DefinitionEditParams,
-  guiTreeRequest,
-  locCoverageRequest,
-  modOverviewRequest,
-  overridesRequest,
-  type DynastyTreeParams,
-  type EventBannerParams,
-  type EventDetailParams,
-  type EventGraphParams,
-  type EventValueOptionsParams,
-  type EventVocabularyParams,
-  type GuiTreeParams,
-  guiLayoutRequest,
-  type GuiLayoutParams,
-  guiWidgetEditRequest,
-  type GuiWidgetEditParams,
-  guiSourceEditRequest,
-  type GuiSourceEditParams,
-  guiWidgetInfoRequest,
-  type GuiWidgetInfoParams,
-  guiDependenciesRequest,
-  type GuiDependenciesParams,
-  guiVocabularyRequest,
-  guiPreviewRequest,
-  GUI_PREVIEW_MAX,
-  type GuiPreviewParams,
-  type GuiPreviewResult,
-  guiSaveValuesRequest,
-  type GuiSaveValuesParams,
-  type GuiSaveValuesResult,
-  type GuiVocabularyParams,
   dependenciesRequest,
   type DependenciesParams,
   scopeAtRequest,
@@ -122,32 +79,16 @@ import {
   type SnippetsResult,
   type ScopeAtResult,
 } from "@px-lsp/protocol/protocol";
-import { buildGuiTree } from "./features/guiTree";
-import { meshPreviewRequest, meshUsagesRequest, type MeshPreviewParams } from "@px-lsp/protocol/meshPreview";
-import { computeMeshPreview, computeMeshUsages, type MeshSceneDependencies } from "./mesh/scene";
-import { resolveGuiText, type ResolvedText } from "./gui/textResolve";
-import { previewEntries } from "./gui/previewService";
-import { readSaveValues } from "./gui/saveValues";
-import {
-  computeGuiLayoutResult,
-  getGuiDefs,
-  profileMeasurer,
-  getGuiScriptLinks,
-  invalidateGuiDefsCache,
-  observeGuiStoreBuild,
-  VIEWPORT,
-} from "./gui/layoutService";
-import { computeGuiWidgetEdit } from "./gui/widgetEdit";
-import { computeGuiSourceEdit, computeGuiSourceEdits } from "./gui/sourceEditService";
-import { computeGuiVocabulary } from "./gui/vocabulary";
-import { computeGuiWidgetInfo } from "./gui/widgetInfo";
-import { computeGuiDependencies, computeGuiUses } from "./gui/guiDependencies";
+import { registerMeshHandlers } from "./handlers/meshHandlers";
+import { registerGuiHandlers } from "./handlers/guiHandlers";
+import { registerOverviewHandlers } from "./handlers/overviewHandlers";
+import { getGuiScriptLinks, invalidateGuiDefsCache, observeGuiStoreBuild } from "./gui/layoutService";
+import { computeGuiUses } from "./gui/guiDependencies";
 import { provideGuiCompletion, provideGuiHover } from "./features/guiLanguage";
 import { provideGuiDefinition, type GuiPaths } from "./features/guiNavigation";
 import { provideDataFnCompletion, provideDataFnHover, provideDataFnSignature } from "./features/datafunction";
 import { datafunctionExpressionAt } from "./features/datafunctionContext";
 import { getLineText, isScriptLanguage } from "./documents";
-import { computeEventDetail } from "./overview/eventDetail";
 import {
   buildExampleWikiIndex,
   computeExampleWikiEntry,
@@ -239,17 +180,8 @@ import { buildSnippetList } from "./features/snippetList";
 import { buildSnippetCatalogue } from "./features/snippetCatalogue";
 import { resolveClientCapabilities, setClientCapabilities } from "./clientMode";
 import { isIgnoredByConfig, isSuppressedInline, scanInlineSuppressions } from "@px-lsp/protocol/suppression";
-import { computeModOverview } from "./overview/modOverview";
 import { LocalizationCoverage } from "./overview/locCoverageCache";
 import { lookupLocLanguage, type LocalizationRoot } from "./overview/lookupLocLanguage";
-import { computeOverrides } from "./overview/overrides";
-import { computeEventGraph } from "./overview/eventGraph";
-import { computeDynastyTree } from "./overview/dynastyTree";
-import { computeEventVocabulary, computeValueOptions } from "./overview/eventVocabulary";
-import { computeEventBanner } from "./overview/eventBanner";
-import { computeDefinitionForm } from "./creators/definitionForm";
-import { computeDefinitionEdits } from "./creators/definitionEdit";
-import { computeModifierFormats } from "./creators/modifierFormats";
 import { computeLocText, type LocTextDeps } from "./features/locText";
 import { computeDependencies } from "./overview/dependencies";
 import { wordRangeAt } from "./wordAt";
@@ -1480,8 +1412,14 @@ function rescanModFile(fsPath: string): void {
     !open &&
     entry?.kind === "loc_key" &&
     !isWantedLocFile(path.relative(root, fsPath), settings.locLanguage)
-  )
+  ) {
+    rescanDigests.delete(lower);
+    const changed = data.index.inFile(fsPath).length > 0 || data.refIndex.inFile(fsPath).length > 0;
+    data.index.removeFile(fsPath);
+    data.refIndex.removeFile(fsPath);
+    if (changed) indexChanged(`closed non-active localization file ${path.basename(fsPath)}`);
     return;
+  }
 
   const tParse = Date.now();
   const content = open
@@ -1884,151 +1822,9 @@ connection.onRequest(reloadDocsRequest, (params: ReloadDocsParams): ReloadDocsRe
 
 connection.onRequest(indexStatsRequest, () => data.index.stats());
 
-function meshSceneDependencies(): MeshSceneDependencies {
-  return {
-    settings,
-    index: data.index,
-    refIndex: data.refIndex,
-    openAssets: () =>
-      documents
-        .all()
-        .filter((doc) => doc.uri.toLowerCase().endsWith(".asset"))
-        .map((doc) => ({ uri: doc.uri, text: doc.getText() })),
-    readText: async (file) => {
-      const uri = URI.file(file).toString();
-      const open =
-        documents.get(uri) ??
-        documents.all().find((doc) => {
-          const docUri = URI.parse(doc.uri);
-          if (docUri.scheme !== "file") return false;
-          const docFile = path.resolve(docUri.fsPath);
-          const requestedFile = path.resolve(file);
-          return process.platform === "win32"
-            ? docFile.toLowerCase() === requestedFile.toLowerCase()
-            : docFile === requestedFile;
-        });
-      return open ? open.getText() : fs.promises.readFile(file, "utf8");
-    },
-  };
-}
-
-connection.onRequest(meshPreviewRequest, (params: MeshPreviewParams) => {
-  flushModFileChanges();
-  return computeMeshPreview(params, meshSceneDependencies());
-});
-connection.onRequest(meshUsagesRequest, (params: MeshPreviewParams) => {
-  flushModFileChanges();
-  return computeMeshUsages(params, meshSceneDependencies());
-});
-
-connection.onRequest(modOverviewRequest, (params: ModScopedParams | null) =>
-  computeModOverview(data, focusFilter(params?.modRoot))
-);
-
-connection.onRequest(locCoverageRequest, async (params: ModScopedParams | null) => {
-  flushModFileChanges();
-  const started = performance.now();
-  // Coverage is inherently per-mod: default to the first workspace mod when
-  // the client sends no focus (older clients, tests).
-  const root = params?.modRoot ?? settings.modPath ?? workspaceModRoots()[0] ?? null;
-  try {
-    return await localizationCoverage.get(root, settings.locLanguage, schema.entries, focusFilter(root));
-  } finally {
-    perf(`locCoverage ${(performance.now() - started).toFixed(1)}ms`);
-  }
-});
-
-connection.onRequest(overridesRequest, (params: ModScopedParams | null) =>
-  computeOverrides(data, settings.gamePath, focusFilter(params?.modRoot))
-);
-
-connection.onRequest(eventGraphRequest, (params: EventGraphParams) =>
-  computeEventGraph(data, params ?? {}, focusFilter(params?.modRoot))
-);
-
-// The dynasty picker list, or one dynasty's houses and members. The whole
-// character corpus is read once per index revision (see overview/dynastyTree.ts);
-// a profile without a `dynasty` schema kind answers supported: false.
-connection.onRequest(dynastyTreeRequest, (params: DynastyTreeParams | null) =>
-  computeDynastyTree(data, params ?? {}, focusFilter(params?.modRoot))
-);
-
-// What an event editor may offer: the profile's structure table, the schema's
-// reference fields resolved through the index, and the script_docs tokens.
-// Never a hand-written name list.
-connection.onRequest(eventVocabularyRequest, (params: EventVocabularyParams | null) =>
-  computeEventVocabulary(data, schema, focusFilter(params?.modRoot))
-);
-
-// The value set one VALUE belongs to, for the graph inspector's nested rows:
-// resolve the value through the index, answer every definition of its kind.
-connection.onRequest(eventValueOptionsRequest, (params: EventValueOptionsParams | null) =>
-  computeValueOptions(data, params?.value ?? "", focusFilter(params?.modRoot))
-);
-
-// The theme's illustration, through the game's own event_themes ->
-// event_backgrounds hops. Answering "nothing resolved" is a real answer.
-connection.onRequest(eventBannerRequest, (params: EventBannerParams) =>
-  computeEventBanner(data, params?.theme ?? "")
-);
-
-// What a visual creator may offer for one definition kind: the schema entry,
-// the harvested structure keys, the index (options and the mod's own
-// definitions) and the modifier tokens. Never a hand-written field list.
-connection.onRequest(definitionFormRequest, (params: DefinitionFormParams | null) =>
-  computeDefinitionForm(data, schema, params ?? { kind: "" }, focusFilter(params?.modRoot))
-);
-
-// The script sibling of guiSourceEdit: the creators' writes as offsets into the
-// text the host handed over, applied there as one WorkspaceEdit.
-connection.onRequest(definitionEditRequest, (params: DefinitionEditParams | null) =>
-  computeDefinitionEdits(params)
-);
-
-// How the game itself prints a modifier: the profile's format folder, the loc
-// index and the game's own texticon blocks. A profile that names no formats
-// source answers null instead of a made-up label.
-connection.onRequest(modifierFormatsRequest, (params: ModifierFormatsParams | null) =>
-  computeModifierFormats(data, activeProfile().modifierFormats, settings.gamePath, params?.lines)
-);
-
-connection.onRequest(guiTreeRequest, (params: GuiTreeParams) => buildGuiTree(params.text ?? ""));
-
 /** Loc keys resolve through the index (configured language, english files as fallback). */
 function locValue(key: string): string | undefined {
   return data.index.lookup(key).find((d) => d.kind === "loc_key" && d.value !== undefined)?.value;
-}
-
-function guiTextResolver(params: GuiLayoutParams): ((raw: string) => ResolvedText) | undefined {
-  if (params.loc === "raw") return undefined;
-  return (raw) => resolveGuiText(raw, { loc: locValue, previewValues: params.previewValues });
-}
-
-connection.onRequest(guiLayoutRequest, (params: GuiLayoutParams) =>
-  computeGuiLayoutResult(
-    params.text ?? "",
-    settings.gamePath,
-    settings.modPath,
-    settings.parentPaths,
-    engineRoots(),
-    params.visibility,
-    guiTextResolver(params)
-  )
-);
-
-/** The type chain a size guard resolves through is the same store the preview lays out with. */
-function guiDefsForEdits() {
-  return getGuiDefs(settings.gamePath, settings.modPath, settings.parentPaths, engineRoots());
-}
-
-/** Texture paths resolve the way the game loads assets: mod over parents over game. */
-function textureRoots() {
-  return {
-    gamePath: settings.gamePath,
-    modPath: settings.modPath,
-    parentPaths: settings.parentPaths,
-    engineRoots: engineRoots(),
-  };
 }
 
 /** The `GetScriptedGui(...)` index, cached alongside the template/type store. */
@@ -2036,81 +1832,32 @@ function guiLinks() {
   return getGuiScriptLinks(settings.gamePath, settings.modPath, settings.parentPaths, engineRoots());
 }
 
-// One op or a batch, never both: a request carrying the two shapes cannot say
-// which one the caller meant, and guessing would write the wrong set.
-connection.onRequest(guiSourceEditRequest, (params: GuiSourceEditParams) => {
-  const text = params.text ?? "";
-  const defs = guiDefsForEdits();
-  if (params.ops) return params.op ? null : computeGuiSourceEdits(text, params.ops, defs);
-  return computeGuiSourceEdit(text, params.op, defs);
+registerMeshHandlers(connection, {
+  getSettings: () => settings,
+  data,
+  documents,
+  flushModFileChanges,
 });
 
-// The inspector reads through the same store the preview lays out with, so a
-// row it shows is a value the canvas used.
-connection.onRequest(guiWidgetInfoRequest, (params: GuiWidgetInfoParams) =>
-  computeGuiWidgetInfo(params.text ?? "", params.line, guiDefsForEdits(), {
-    placement: params.placement === true,
-    roots: textureRoots(),
-    viewport: VIEWPORT,
-  })
-);
+registerOverviewHandlers(connection, {
+  data,
+  getSettings: () => settings,
+  getSchema: () => schema,
+  workspaceModRoots,
+  focusFilter,
+  localizationCoverage,
+  flushModFileChanges,
+  perf,
+});
 
-// What a designer palette may offer: the bundled harvest for the active game
-// plus this document's own declarations. Never a hand-written name list.
-connection.onRequest(guiVocabularyRequest, (params: GuiVocabularyParams) =>
-  computeGuiVocabulary(params.text ?? "", activeProfile().guiSchema)
-);
-
-// Library tiles: one instance per entry, same store and measurer as the canvas.
-connection.onRequest(guiPreviewRequest, (params: GuiPreviewParams): GuiPreviewResult => ({
-  previews: previewEntries(
-    params.text ?? "",
-    (params.entries ?? []).slice(0, GUI_PREVIEW_MAX),
-    guiDefsForEdits(),
-    profileMeasurer()
-  ),
-}));
-
-// Real values for the designer's `[...]` chips, read out of a save game.
-// Cached per file and mtime: a re-layout asks again and pays nothing, while a
-// save written since the last read is picked up on its own.
-let saveValues: { key: string; result: GuiSaveValuesResult } | null = null;
-connection.onRequest(
-  guiSaveValuesRequest,
-  async (params: GuiSaveValuesParams): Promise<GuiSaveValuesResult> => {
-    const file = params?.path ?? "";
-    let key = file;
-    try {
-      key = `${file}:${fs.statSync(file).mtimeMs}`;
-    } catch {
-      // Unreadable: the read below reports why, and every attempt asks again.
-    }
-    if (saveValues?.key === key) return saveValues.result;
-    const profile = activeProfile();
-    const result = await readSaveValues(file, {
-      gameId: profile.id,
-      schema: profile.saveSchema,
-      loc: locValue,
-    });
-    saveValues = { key, result };
-    return result;
-  }
-);
-
-// The GUI half of the dependency explorer. Same document text the canvas is
-// showing, so a selection answers about what the editor has, not what disk has.
-connection.onRequest(guiDependenciesRequest, (params: GuiDependenciesParams) =>
-  computeGuiDependencies(data, schema, params.text ?? "", params.line, guiLinks())
-);
-
-// Deprecated: the narrow position/size shape, over the same core.
-connection.onRequest(guiWidgetEditRequest, (params: GuiWidgetEditParams) =>
-  computeGuiWidgetEdit(params.text ?? "", params.line, params.property, params.values, guiDefsForEdits())
-);
-
-connection.onRequest(eventDetailRequest, (params: EventDetailParams) =>
-  params?.id ? computeEventDetail(data, schema, params.id, params.file) : null
-);
+registerGuiHandlers(connection, {
+  data,
+  getSettings: () => settings,
+  getSchema: () => schema,
+  engineRoots,
+  locValue,
+  guiLinks,
+});
 
 // The Examples Wiki: one row per name the server knows (the search catalog),
 // and everything known about one of them (the reading pane).
@@ -2546,14 +2293,14 @@ connection.onReferences((params) =>
 connection.onPrepareRename((params) => {
   flushModFileChanges();
   const doc = documents.get(params.textDocument.uri);
-  if (!doc || !isScriptLanguage(doc.languageId)) return null;
+  if (!doc || (!isScriptLanguage(doc.languageId) && doc.languageId !== "paradox-loc")) return null;
   return prepareRename(data, doc, params.position, schema);
 });
 
 connection.onRenameRequest((params) => {
   flushModFileChanges();
   const doc = documents.get(params.textDocument.uri);
-  if (!doc || !isScriptLanguage(doc.languageId)) return null;
+  if (!doc || (!isScriptLanguage(doc.languageId) && doc.languageId !== "paradox-loc")) return null;
   return provideRename(
     data,
     doc,

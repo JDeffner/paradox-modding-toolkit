@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import * as path from "path";
 import * as fs from "fs";
 import { allWorkspaceModCandidates, type PxConfig } from "./config";
+import { containsPath, samePath } from "./contentRoots";
 import { metaFor } from "./meta";
 import type { ScaffoldTemplate } from "@px-lsp/server/games/profile";
 
@@ -24,13 +25,7 @@ export interface DefinitionTarget {
   pxDefinitionKind?: string;
 }
 
-export function samePath(a: string, b: string): boolean {
-  return path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
-}
-export function containsPath(root: string, file: string): boolean {
-  const rel = path.relative(root, file);
-  return rel === "" || (!rel.startsWith(`..${path.sep}`) && rel !== ".." && !path.isAbsolute(rel));
-}
+export { containsPath, samePath };
 
 /** Explicit input never falls back to an unrelated active editor. */
 export function targetUri(arg?: unknown): vscode.Uri | undefined {

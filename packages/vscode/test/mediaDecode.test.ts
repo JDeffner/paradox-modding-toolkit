@@ -143,4 +143,13 @@ describe("optional bank sample decoding", () => {
     await expect(decodeBankSample({ ...options(), timeoutMs: 10 })).rejects.toThrow("timed out");
     expect(child.kill).toHaveBeenCalled();
   });
+  it("re-decodes cleanly when a cached wav is corrupted", async () => {
+    decoder("success");
+    const cached = await decodeBankSample(options());
+    await writeFile(cached, "corrupted-bytes");
+    decoder("success");
+    const rebuilt = await decodeBankSample(options());
+    expect(rebuilt).toBe(cached);
+    expect(spawn).toHaveBeenCalledTimes(2);
+  });
 });

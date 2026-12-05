@@ -21,6 +21,7 @@ interface TestEdit {
   text: string;
 }
 const host = vi.hoisted(() => ({
+  trusted: true,
   message: undefined as ((message: ParticleAppMessage) => Promise<void>) | undefined,
   dispose: undefined as (() => void) | undefined,
   beforeRead: undefined as ((uri: URI) => Promise<void>) | undefined,
@@ -73,6 +74,9 @@ vi.mock("vscode", async () => {
     commands: { executeCommand: host.execute },
     window: { showOpenDialog: host.dialog, showInformationMessage: vi.fn() },
     workspace: {
+      get isTrusted() {
+        return host.trusted;
+      },
       get textDocuments() {
         return host.docs;
       },
@@ -192,6 +196,7 @@ function state(): Extract<ParticleHostMessage, { type: "state" }> {
 beforeEach(async () => {
   await fs.mkdir(path.resolve(".local/testing"), { recursive: true });
   folder = await fs.mkdtemp(path.resolve(".local/testing/particle-host-"));
+  host.trusted = true;
   host.posted = [];
   host.docs = [];
   host.apply.mockReset();
@@ -411,4 +416,18 @@ it("saves the dirty companion when native source save runs", async () => {
   const layout = await fs.readFile(path.join(folder, "effect.editordata"), "utf8");
   expect(layout).toContain("Position={ 15 25 }");
   expect(host.docs.every((entry) => !entry.isDirty)).toBe(true);
+});
+it("blocks edits in untrusted workspaces and tolerates missing configured roots", async () => {
+  config.gamePath = path.join(folder, "nonexistent-game-root");
+  host.trusted = false;
+  await open();
+  expect(state().readonly).toBe(true);
+  expect(
+    await message({
+      type: "mutate",
+      revision: state().revision,
+      mutation: { type: "property", id: 0, path: [0], value: "2" },
+    })
+  ).toMatchObject({ type: "error", message: expect.stringContaining("Trust") });
+  expect(host.apply).not.toHaveBeenCalled();
 });

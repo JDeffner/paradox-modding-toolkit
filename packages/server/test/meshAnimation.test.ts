@@ -107,6 +107,42 @@ describe("binary PDX animation decoder", () => {
     expect(() => decodeAnimation(new Uint8Array(text("@@t@")))).toThrow(/Unsupported animation header/);
   });
 
+  it("decodes sparse clips with many static tracks quickly and preserves sample order", () => {
+    const trackCount = 2000;
+    const frameCount = 5000;
+    const activeIndex = 1337;
+    const samples: number[] = [];
+    for (let f = 0; f < frameCount; f++) samples.push(f, f * 2, f * 3);
+    const maskBones: number[] = [];
+    for (let i = 0; i < trackCount; i++) {
+      maskBones.push(
+        ...object(2, `b${i}`),
+        ...property("sa", "s", i === activeIndex ? "t" : ""),
+        ...property("t", "f", [0, 0, 0]),
+        ...property("q", "f", [0, 0, 0, 1]),
+        ...property("s", "f", [1])
+      );
+    }
+    const sparse = new Uint8Array([
+      ...text("@@b@"),
+      ...property("pdxasset", "i", [1, 0]),
+      ...object(1, "info"),
+      ...property("fps", "f", [30]),
+      ...property("sa", "i", [frameCount]),
+      ...property("j", "i", [trackCount]),
+      ...maskBones,
+      ...object(1, "samples"),
+      ...property("t", "f", samples),
+    ]);
+    const started = performance.now();
+    const decoded = decodeAnimation(sparse);
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(decoded.tracks).toHaveLength(trackCount);
+    expect(decoded.tracks[activeIndex].translations?.[0]).toBe(0);
+    expect(decoded.tracks[activeIndex].translations?.[(frameCount - 1) * 3 + 2]).toBe((frameCount - 1) * 3);
+    expect(decoded.tracks[0].translations).toBeUndefined();
+  });
+
   it.each([
     { fps: 0, error: /FPS must be positive/ },
     { fps: Infinity, error: /Non-finite/ },

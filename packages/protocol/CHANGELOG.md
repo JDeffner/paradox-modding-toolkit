@@ -6,6 +6,12 @@ the shared helpers change. Before the split it moved inside the extension's
 version (up to 0.3.2); that history is in the extension changelog
 (`packages/vscode/CHANGELOG.md`).
 
+## 0.2.10
+
+Ships with the Toolkit 0.6.2 prerelease.
+
+- Add optional `kind` to `MeshPreviewParams` so clients can disambiguate same-name `pdxmesh` and `entity` definitions inside one `.asset` file.
+
 ## 0.2.9
 
 Ships with the Toolkit 0.6.1 prerelease.

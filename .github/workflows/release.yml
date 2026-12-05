@@ -63,6 +63,8 @@ jobs:
 
       - run: pnpm typecheck
 
+      - run: pnpm run lint
+
       # Same gate as CI: a tag build must not ship a boundary violation.
       - name: Game boundary (no game strings outside games/ and vscode/)
         run: node scripts/check-game-boundary.mjs
@@ -73,6 +75,10 @@ jobs:
 
       # Corpus-gated tests skip automatically (no game files in CI).
       - run: pnpm test
+
+      # Keep the browser language service verified on prerelease and tag builds too.
+      - name: Browser language service builds
+        run: pnpm run bake:browser && pnpm --filter @px-lsp/server run compile:browser
 
       # Everything in the package's dist/ ships in the vsix; stray bundles must not.
       - run: rm -f packages/vscode/dist/*.cjs

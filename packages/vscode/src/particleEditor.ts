@@ -13,7 +13,9 @@ import {
   type SourceEdit,
 } from "@px-lsp/server/particles/graph";
 import type { PxConfig } from "./config";
-import { GAME_METAS } from "./gameDetect";
+import { containsPath } from "./commandTargets";
+import { writableRoots } from "./contentRoots";
+import { metaFor } from "./meta";
 import { makeNonce } from "./webviews/nonce";
 import { bundleUri, webviewSource } from "./webviews/devReload";
 import { particleEditorHtml } from "./webviews/particleEditor/html";
@@ -39,13 +41,6 @@ async function bytes(uri: vscode.Uri): Promise<Uint8Array | null> {
 }
 const sameBytes = (a: Uint8Array | null, b: Uint8Array | null): boolean =>
   a === null || b === null ? a === b : Buffer.from(a).equals(Buffer.from(b));
-function inside(root: string, file: string): boolean {
-  const relative = path.relative(root, file);
-  return (
-    relative === "" ||
-    (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
-  );
-}
 async function canonical(file: string): Promise<string> {
   try {
     return await fs.realpath(file);
@@ -54,13 +49,29 @@ async function canonical(file: string): Promise<string> {
     return path.join(await fs.realpath(path.dirname(file)), path.basename(file));
   }
 }
+async function canonicalRoot(root: string): Promise<string | undefined> {
+  try {
+    return await canonical(root);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
 async function isReadonly(uri: vscode.Uri, cfg: PxConfig): Promise<boolean> {
-  if (uri.scheme !== "file") return true;
+  if (uri.scheme !== "file" || vscode.workspace.isTrusted === false) return true;
   const file = await canonical(uri.fsPath);
-  if (cfg.gamePath && inside(await canonical(cfg.gamePath), file)) return true;
-  for (const root of [cfg.modPath, ...cfg.workspaceMods].filter((value): value is string => !!value))
-    if (inside(await canonical(root), file)) return false;
-  for (const root of cfg.parentPaths) if (inside(await canonical(root), file)) return true;
+  if (cfg.gamePath) {
+    const game = await canonicalRoot(cfg.gamePath);
+    if (game && containsPath(game, file)) return true;
+  }
+  for (const root of writableRoots(cfg)) {
+    const resolved = await canonicalRoot(root);
+    if (resolved && containsPath(resolved, file)) return false;
+  }
+  for (const root of cfg.parentPaths) {
+    const resolved = await canonicalRoot(root);
+    if (resolved && containsPath(resolved, file)) return true;
+  }
   return false;
 }
 function appendEdits(edit: vscode.WorkspaceEdit, document: vscode.TextDocument, changes: SourceEdit[]): void {
@@ -87,7 +98,7 @@ export class ParticleEditorProvider implements vscode.CustomTextEditorProvider {
   ): Promise<void> {
     if (!/\.(particle2|compound)$/i.test(document.uri.path))
       throw new Error("Choose a .particle2 or .compound source.");
-    if (!GAME_METAS[this.getConfig().gameId]?.fileTools?.particle)
+    if (!metaFor(this.getConfig().gameId).fileTools?.particle)
       throw new Error("Particle graph editing is unavailable for this game profile.");
     const source = webviewSource(this.context);
     panel.webview.options = { enableScripts: true, localResourceRoots: [source.root] };
@@ -166,11 +177,13 @@ export class ParticleEditorProvider implements vscode.CustomTextEditorProvider {
       });
     };
     const guard = async (expected: number): Promise<Snapshot> => {
-      if (!GAME_METAS[this.getConfig().gameId]?.fileTools?.particle)
+      if (!metaFor(this.getConfig().gameId).fileTools?.particle)
         throw new Error("Particle graph editing is unavailable for this game profile.");
       const captured = snapshot;
       if (!captured || captured.revision !== expected)
         throw new Error("The graph changed. Refresh before editing.");
+      if (vscode.workspace.isTrusted === false)
+        throw new Error("Trust this workspace before editing particle graphs.");
       if (
         (await isReadonly(document.uri, this.getConfig())) ||
         (await isReadonly(layoutUri, this.getConfig()))
@@ -382,4 +395,19 @@ export async function openParticleEditor(uri?: vscode.Uri): Promise<void> {
     return;
   }
   await vscode.commands.executeCommand("vscode.openWith", target, ParticleEditorProvider.viewType);
+}
+
+export function createParticleTools(
+  context: vscode.ExtensionContext,
+  getConfig: () => PxConfig
+): {
+  provider: vscode.CustomTextEditorProvider;
+  open(uri?: vscode.Uri): Promise<void>;
+  dispose(): void;
+} {
+  return {
+    provider: new ParticleEditorProvider(context, getConfig),
+    open: openParticleEditor,
+    dispose() {},
+  };
 }

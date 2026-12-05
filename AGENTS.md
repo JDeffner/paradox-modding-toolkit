@@ -101,7 +101,7 @@ Before calling work done, check which existing surfaces the change affects and v
 |---|---|
 | `packages/vscode/src/` | Extension host: language-mode switching, tiger runner + download, views, webview panels (`webviews/`), DDS editor/converter, loc commands, scaffolds, setup |
 | `packages/server/src/` | The LSP server. `parser/` (tolerant CST, encoding), `index/`, `features/`, `scopes/`, `overview/`, `gui/` (layout engine + source writer), `schema/`, `games/<id>/` |
-| `packages/protocol/src/` | Wire protocol, shared types/constants, translation core, suppression, tiger report parser, descriptorMod, fsWalk. One subpath export per module; no barrel |
+| `packages/protocol/src/` | Wire protocol, shared browser-safe helpers (indexing policy, particle preview simulator, translation core, suppression, tiger report parser, descriptorMod, fsWalk). Prefer one subpath export per new module; no barrel |
 | `packages/server/data/<id>/` | Bundled harvested data per game (`freqs.json`, `structures.json`, `guiSchema.json`, `wikidocs/` + ATTRIBUTION.md). Inlined into the server bundle |
 | `packages/*/test/` | Vitest suites. `vscodeFuzzy.ts` = port of VS Code's suggest scoring; `rankEvalCore.ts` = ranking eval; `lspSmoke.test.ts` forks the real bundle over node IPC |
 | `scripts/` | Build-time harvests, evals, packaging (`package-test.mjs`), brand generation |

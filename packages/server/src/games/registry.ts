@@ -1,7 +1,7 @@
 /**
- * Registry of in-repo game profiles. Profiles are not a plugin API (PLAN.md
- * non-goals): adding a game means adding a games/<id>/ module and registering
- * it here.
+ * Registry of in-repo game profiles. Profiles are an in-repo boundary rather
+ * than a runtime plugin API: adding a game means adding a games/<id>/ module
+ * and registering it here.
  */
 import type { GameProfile } from "./profile";
 import { ck3Profile } from "./ck3";

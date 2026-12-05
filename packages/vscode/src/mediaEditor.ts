@@ -66,6 +66,7 @@ export function createMediaTools(
 ): {
   provider: vscode.CustomReadonlyEditorProvider;
   open(uri?: vscode.Uri): Promise<void>;
+  dispose(): void;
 } {
   const workerFile = path.join(context.extensionPath, "dist", "mediaWorker.js");
   const configured = (key: "media.vgmstreamPath" | "media.binkPlayerPath") =>
@@ -288,5 +289,6 @@ export function createMediaTools(
         )?.[0];
       if (uri) await vscode.commands.executeCommand("vscode.openWith", uri, VIEW);
     },
+    dispose() {},
   };
 }

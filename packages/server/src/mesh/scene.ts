@@ -3,6 +3,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { URI } from "vscode-uri";
 import type { ParadoxSettings } from "@px-lsp/protocol/protocol";
+import { normalizeIndexingPolicy } from "@px-lsp/protocol/indexingPolicy";
 import type {
   MeshPreviewParams,
   MeshPreviewResult,
@@ -36,16 +37,50 @@ export interface MeshSceneDependencies {
   index: DefinitionIndex;
   refIndex: ReferenceIndex;
   /** Absolute filename, with unsaved editor text taking priority over disk. */
-  readText?: (file: string) => Promise<string>;
+  readText?: (file: string, maxBytes?: number) => Promise<string>;
   openAssets?: () => Iterable<{ uri: string; text: string }>;
 }
 
 const MAX_BYTES = 128 * 1024 * 1024;
 const MAX_ASSET_CHARS = 8 * 1024 * 1024;
+const MAX_PARTICLE_BYTES = 1024 * 1024;
 const MAX_OPEN_ASSETS = 256;
 const MAX_USAGE_FILES = 4000;
 const MAX_USAGES = 200;
 const MAX_GEOMETRY_VALUES = 12_000_000;
+
+export async function readBoundedText(file: string, limit: number, label: string): Promise<string> {
+  const handle = await fs.promises.open(file, "r");
+  try {
+    const info = await handle.stat();
+    if (!info.isFile()) throw new Error(`${label} is not a file.`);
+    if (info.size > limit) throw new Error(`${label} exceeds the preview size limit.`);
+    const buffer = Buffer.alloc(limit + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const read = await handle.read(buffer, length, buffer.length - length, null);
+      if (!read.bytesRead) break;
+      length += read.bytesRead;
+    }
+    if (length > limit) throw new Error(`${label} exceeds the preview size limit.`);
+    return buffer.toString("utf8", 0, length);
+  } finally {
+    await handle.close();
+  }
+}
+
+function assetIndexingEnabled(settings: ParadoxSettings): boolean {
+  return normalizeIndexingPolicy(settings).groups.assets;
+}
+
+function assetIndexingLimitation(settings: ParadoxSettings): string | undefined {
+  const policy = normalizeIndexingPolicy(settings);
+  if (!policy.groups.assets)
+    return "Asset indexing is disabled; results may omit definitions in other files.";
+  if (policy.exclude.length > 0)
+    return "Background indexing excludes some paths; results may omit definitions in excluded unopened files.";
+  return undefined;
+}
 
 interface AssetDefinition {
   name: string;
@@ -195,8 +230,8 @@ class Context {
         const text =
           this.openText.get(key(file)) ??
           (!this.vanilla && this.deps.readText
-            ? await this.deps.readText(file)
-            : await fs.promises.readFile(file, "utf8"));
+            ? await this.deps.readText(file, MAX_ASSET_CHARS)
+            : await readBoundedText(file, MAX_ASSET_CHARS, "Asset file"));
         return parseAssets(uri, text);
       })();
       this.files.set(key(file), promise);
@@ -227,7 +262,7 @@ class Context {
       const effective = this.effectiveUri(URI.parse(def.uri).fsPath);
       candidates.set(key(URI.parse(effective).fsPath), effective);
     }
-    if (this.settings.indexAssets !== false) {
+    if (assetIndexingEnabled(this.settings)) {
       for (const def of this.deps.index.lookupAll(name)) {
         if (def.kind !== "asset" || def.container !== kind || rank(def.file) < 0) continue;
         if (this.vanilla && def.source !== "vanilla") continue;
@@ -291,7 +326,7 @@ class Context {
         files.set(key(URI.parse(uri).fsPath), uri);
       }
     }
-    if (includeIndex && this.settings.indexAssets !== false) {
+    if (includeIndex && assetIndexingEnabled(this.settings)) {
       for (const def of this.deps.index.all()) {
         if (def.kind !== "asset" || (this.vanilla && def.source !== "vanilla")) continue;
         const uri = this.effectiveUri(def.file);
@@ -664,6 +699,8 @@ export async function computeMeshPreview(
       throw new Error("Mesh preview requires a file URI.");
     if (params.name !== undefined && (typeof params.name !== "string" || params.name.length > 512))
       throw new Error("Invalid asset selection name.");
+    if (params.kind !== undefined && (typeof params.kind !== "string" || params.kind.length > 64))
+      throw new Error("Invalid asset selection kind.");
     if (
       params.animation !== undefined &&
       (typeof params.animation !== "string" || params.animation.length > 512)
@@ -683,7 +720,9 @@ export async function computeMeshPreview(
     if (ext === ".anim") return await previewAnimationFile(params, file, ctx, deps);
     if (ext === ".particle2") {
       const text =
-        !ctx.vanilla && deps.readText ? await deps.readText(file) : await fs.promises.readFile(file, "utf8");
+        !ctx.vanilla && deps.readText
+          ? await deps.readText(file, MAX_PARTICLE_BYTES)
+          : await readBoundedText(file, MAX_PARTICLE_BYTES, "Particle file");
       const particles = parseParticlePreview(text, uri, (reference) => ctx.resource(uri, reference));
       return {
         scene: {
@@ -722,7 +761,9 @@ export async function computeMeshPreview(
       const choices = previewable.map((def) => ({ name: def.name, kind: def.kind, source: source(def) }));
       if (!params.name && previewable.length > 1) return { choices };
       selected = params.name
-        ? localPreviewable.filter((d) => d.name === params.name).at(-1)
+        ? localPreviewable
+            .filter((d) => d.name === params.name && (!params.kind || d.kind === params.kind))
+            .at(-1)
         : (previewable[0] ?? (localPreviewable.length === 1 ? localPreviewable[0] : undefined));
       if (!selected && params.name)
         return {
@@ -744,7 +785,7 @@ export async function computeMeshPreview(
         meshDef = await ctx.find(name, "pdxmesh", local);
         if (!meshDef)
           throw new Error(
-            `Cannot resolve pdxmesh '${name}'.${deps.settings.indexAssets === false ? " Enable px.indexAssets to resolve definitions in other files." : " Check the asset index and configured content roots."}`
+            `Cannot resolve pdxmesh '${name}'.${!assetIndexingEnabled(deps.settings) ? " Enable px.indexAssets to resolve definitions in other files." : " Check the asset index and configured content roots."}`
           );
       }
       animationDef = meshDef;
@@ -955,8 +996,8 @@ export async function computeMeshUsages(
   const limitations: string[] = [];
   if (!activeProfile().meshPreview)
     return { sources, limitation: `Mesh preview has not been verified for ${activeProfile().name}.` };
-  if (deps.settings.indexAssets === false)
-    limitations.push("Asset indexing is disabled; results may omit definitions in other files.");
+  const indexingNote = assetIndexingLimitation(deps.settings);
+  if (indexingNote) limitations.push(indexingNote);
   try {
     if (!params || typeof params.uri !== "string" || URI.parse(params.uri).scheme !== "file")
       throw new Error("Mesh usages require a file URI.");
@@ -1043,7 +1084,7 @@ export async function computeMeshUsages(
       const files = new Map<string, string>();
       if (!params.vanilla)
         for (const doc of deps.openAssets?.() ?? []) files.set(key(URI.parse(doc.uri).fsPath), doc.uri);
-      if (deps.settings.indexAssets !== false) {
+      if (assetIndexingEnabled(deps.settings)) {
         for (const def of deps.index.all()) {
           if (def.kind !== "asset" || (params.vanilla && def.source !== "vanilla")) continue;
           const effective = ctx.effectiveUri(def.file);

@@ -83,6 +83,39 @@ describe("particle source editing", () => {
     expect(graph.nodes[1].links[0].output).toBe("Angle");
     expect(result).toContain('display_text="Radians"');
   });
+  it("updates PascalCase compound OutputPins and InputPins references on rename", () => {
+    const compound =
+      'compound_node={Id="test" NodeContext=3 Graph={Nodes={' +
+      'pdxns:common:GraphInterface={Id=0 Node={OutputPins={Pin={Name="Radians" DisplayText="Radians" Type="Float"}}} Inputs={}}' +
+      'pdxns:math:MulF={Id=1 Node={InputPins={Pin={Name="Factor" Type="Float"}}} Inputs={Link={PinId="Factor" LinkedNode=0 LinkedPin="Radians"}}}' +
+      "}}}";
+    const renamedOut = edit({ type: "property", id: 0, path: [0, 0, 0], value: '"Angle"' }, compound);
+    expect(renamedOut).toContain('LinkedPin="Angle"');
+    expect(renamedOut).not.toContain('LinkedPin="Radians"');
+    const outGraph = readParticleGraph(renamedOut);
+    expect(outGraph.nodes[0].outputs).toEqual(["Angle"]);
+    expect(outGraph.nodes[1].links[0].output).toBe("Angle");
+
+    const renamedIn = edit({ type: "property", id: 1, path: [0, 0, 0], value: '"Scale"' }, renamedOut);
+    expect(renamedIn).toContain('PinId="Scale"');
+    const inGraph = readParticleGraph(renamedIn);
+    expect(inGraph.nodes[1].inputs).toEqual(["Scale"]);
+    expect(inGraph.nodes[1].links[0].pin).toBe("Scale");
+  });
+  it("rejects self-loops and multi-node cycles when linking nodes", () => {
+    const cyclicSource =
+      "graph={nodes={" +
+      'pdxns:math:AddF={id=0 node={input_pins={pin={name="a"}} output_pins={pin={name="out"}}} inputs={}}' +
+      'pdxns:math:AddF={id=1 node={input_pins={pin={name="a"}} output_pins={pin={name="out"}}} inputs={link={pin_id="a" linked_node=0 linked_pin="out"}}}' +
+      'pdxns:math:AddF={id=2 node={input_pins={pin={name="a"}} output_pins={pin={name="out"}}} inputs={link={pin_id="a" linked_node=1 linked_pin="out"}}}' +
+      "}}";
+    expect(() => edit({ type: "link", id: 0, pin: "a", node: 0, output: "out" }, cyclicSource)).toThrow(
+      "cycle"
+    );
+    expect(() => edit({ type: "link", id: 0, pin: "a", node: 2, output: "out" }, cyclicSource)).toThrow(
+      "cycle"
+    );
+  });
   it("preserves numeric vector dimensions and component types", () => {
     const vector = source.replace("value=180.000000", "value={ 1 2 3 }");
     expect(() => edit({ type: "property", id: 0, path: [0], value: "{ 1 2 }" }, vector)).toThrow(

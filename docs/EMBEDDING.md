@@ -256,7 +256,7 @@ interface MachineSettings {
 }
 ```
 
-`MachinePathValues` contains flat keys `gamePath`, `logsPath`, `tigerPath`, `modPath`, `modProjectsDir`, `parentMods`, `excludedMods`, `coaLibraryDir`, `workshop.dir`, `workshop.changelog` and `dev.webviewSource`. `parentMods` and `excludedMods` are string arrays; the other values are strings. These fields hold personal paths and lists, including external or parent-relative changelogs that cannot be shared safely. A `px.machinePaths` object in Workspace or folder settings is not a canonical registry.
+`MachinePathValues` contains flat keys `gamePath`, `logsPath`, `tigerPath`, `modPath`, `modProjectsDir`, `parentMods`, `excludedMods`, `coaLibraryDir`, `workshop.dir`, `workshop.changelog`, `dev.webviewSource`, `media.vgmstreamPath` and `media.binkPlayerPath`. `parentMods` and `excludedMods` are string arrays; the other values are strings. These fields hold personal paths and lists, including external or parent-relative changelogs that cannot be shared safely. A `px.machinePaths` object in Workspace or folder settings is not a canonical registry.
 
 The registry separates game defaults from workspace and folder bindings. A workspace identity is the saved workspace URI, or the single folder URI in a single-folder window. A folder identity is the containing workspace folder's URI. URI keys are normalized local identities, not portable project IDs. Moving a project does not carry its private binding to the new URI. Canonical values take priority over legacy values at the same scope; folder bindings precede workspace bindings, then game defaults and legacy User settings. Unknown fields survive edits. Invalid known fields or unsupported registry versions are reported and block writes.
 

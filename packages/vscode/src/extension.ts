@@ -33,14 +33,8 @@ import {
   CREATOR_COMMANDS,
   type DefinitionTarget,
 } from "./commandTargets";
-import {
-  modRootFor,
-  allWorkspaceModCandidates,
-  readConfig,
-  referenceGamePaths,
-  type PxConfig,
-} from "./config";
-import { migrateLegacyMachineSettings, readMachineSetting, writeMachineSetting } from "./machineSettings";
+import { modRootFor, readConfig, referenceGamePaths, type PxConfig } from "./config";
+import { migrateLegacyMachineSettings } from "./machineSettings";
 import { migrateProjectStorage, type StorageUpgradeReport } from "./storageUpgrade";
 import { findStrayCalendar } from "./calendarSettingsCheck";
 import { writeCalendarFile } from "@px-lsp/protocol/calendarFile";
@@ -84,7 +78,7 @@ import { registerCompatch } from "./compatch/view";
 import { registerCompatchValidation } from "./compatch/validation";
 import { registerMigrations } from "./compatch/migrations";
 import { registerCompatibilityPatches } from "./compatch/patches";
-import { experimentalFeaturesEnabled, requireExperimentalFeatures } from "./experimental";
+import { experimentalFeaturesEnabled } from "./experimental";
 import { addDependencyModCommand } from "./dependencyMods";
 import { registerDashboardView, hiddenRows, PROJECT_GROUPS } from "./webviews/dashboard/view";
 import { SettingsPanel } from "./webviews/settings/panel";
@@ -111,8 +105,9 @@ import { readModName } from "@px-lsp/protocol/modName";
 import { canonicalConfigPath, indexConfigWatchPatterns, resolveConfigPath } from "@px-lsp/protocol/configDir";
 import { hasDesignerFiles, type FlagRoot } from "./webviews/flagBuilder/database";
 import { DdsPreviewProvider } from "./ddsEditor";
-import { registerMeshPreview } from "./meshEditor";
-import { refreshFileToolContexts, registerFileTools } from "./fileTools";
+import { registerFileTools, refreshFileToolContexts } from "./fileTools";
+import { registerIndexingCommands } from "./indexingCommands";
+import { registerWorkspaceModCommands } from "./workspaceModCommands";
 import { registerDefinitionContext } from "./definitionContext";
 import { convertImagesCommand } from "./imageConvert";
 import { buildModReport, modReportCommand } from "./modReport";
@@ -959,12 +954,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     ),
     DdsPreviewProvider.register(context)
   );
-  registerMeshPreview(
+  registerFileTools(
     context,
     () => client,
-    () => cfg
+    () => cfg,
+    log
   );
-  registerFileTools(context, () => cfg, log);
+  registerIndexingCommands(context, () => cfg, log);
 
   // ---- overview suite --------------------------------------------------------
 
@@ -1020,58 +1016,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   registerCompatchValidation(context, () => cfg);
   registerMigrations(context, () => cfg);
   registerCompatibilityPatches(context, () => cfg);
-  context.subscriptions.push(
-    vscode.commands.registerCommand("px.updateThisMod", (arg?: unknown) => {
-      requireExperimentalFeatures();
-      const modRoot = configForTarget(cfg, arg).modPath;
-      if (modRoot) return vscode.commands.executeCommand("px.updateModForGame", { modRoot });
-    }),
-    ...(
-      ["px.focusThisMod", "px.includeThisMod", "px.excludeThisMod", "px.addThisModAsDependency"] as const
-    ).map((id) =>
-      vscode.commands.registerCommand(id, async (arg?: unknown) => {
-        const uri = targetUri(arg);
-        if (!uri || uri.scheme !== "file") return;
-        const root = allWorkspaceModCandidates().find((r) =>
-          [r, path.join(r, "descriptor.mod"), path.join(r, ".metadata", "metadata.json")].some((p) =>
-            samePath(p, uri.fsPath)
-          )
-        );
-        if (!root || (cfg.gamePath && containsPath(cfg.gamePath, root))) return;
-        if (id === "px.focusThisMod") {
-          if (writableRoot(vscode.Uri.file(root), cfg)) await focus.pin(root);
-          return;
-        }
-        if (id === "px.addThisModAsDependency") {
-          const parents = readMachineSetting<string[]>("parentMods", cfg.gameId) ?? [];
-          if (!parents.some((p) => samePath(p, root)))
-            await writeMachineSetting("parentMods", [...parents, root], cfg.gameId, "workspace");
-          const excluded = readMachineSetting<string[]>("excludedMods", cfg.gameId) ?? [];
-          if (!excluded.some((p) => samePath(p, root)))
-            await writeMachineSetting("excludedMods", [...excluded, root], cfg.gameId, "workspace");
-        } else {
-          const excluded = (readMachineSetting<string[]>("excludedMods", cfg.gameId) ?? []).filter(
-            (p) => !samePath(p, root)
-          );
-          await writeMachineSetting(
-            "excludedMods",
-            id === "px.excludeThisMod" ? [...excluded, root] : excluded,
-            cfg.gameId,
-            "workspace"
-          );
-          if (id === "px.includeThisMod")
-            await writeMachineSetting(
-              "parentMods",
-              (readMachineSetting<string[]>("parentMods", cfg.gameId) ?? []).filter(
-                (p) => !samePath(p, root)
-              ),
-              cfg.gameId,
-              "workspace"
-            );
-        }
-      })
-    )
-  );
+  registerWorkspaceModCommands(context, () => cfg, focus);
 
   // Hoisted: the Wiki commands above are registered before `views` exists, but
   // they only call this once the user opens the panel.

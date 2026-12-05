@@ -1,16 +1,17 @@
 # px-ui: the webviews' shared design system
 
-Every webview of the toolkit (Project dashboard, event graph, event
-simulator, GUI tree, GUI editor, Flag Builder) is built from this folder, so
-they read as one product. The look is shadcn/ui's **Nova** style (preset
-`b0`: neutral palette, 10px radius) ported to plain CSS and driven by the
-user's VS Code theme. No framework, no Tailwind.
+Every webview of the toolkit (Project dashboard, creators, editors, previews,
+Workshop, Wiki, Settings, Compatch) is built from this folder, so they read as
+one product. The look is shadcn/ui's **Nova** style (preset `b0`: neutral
+palette, 10px radius) ported to plain CSS and driven by the user's VS Code
+theme. No framework, no Tailwind.
 
 ## Files
 
 | File | What |
 |---|---|
-| `ui.css` | Tokens and every component class. Inline it into the page (`import uiCss from "../shared/ui.css"`, esbuild `--loader:.css=text`). |
+| `ui.css` | Tokens and every component class. Inline it into the page (`import uiCss from "../shared/ui.css"`, esbuild `--loader:.css=text`), or use `webviewHtml()` in `html.ts`. |
+| `html.ts` | `webviewHtml({ title, nonce, scriptSrc, css, body, csp })`: shared strict-CSP HTML document shell for webview panels. |
 | `icons.ts` | Lucide icons: `icon("plus")` (string) / `iconEl("plus")` (node). |
 | `overlay.ts` | `popover`, `menu` (the `<select>` replacement), `confirmAction`, `toast`. |
 | `dropdown.ts` | `dropdown(button, items, value)` for one choice stored in `button.value`. |

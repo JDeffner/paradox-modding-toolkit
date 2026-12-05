@@ -3,7 +3,9 @@ import * as path from "path";
 import * as fs from "fs/promises";
 import { createHash } from "crypto";
 import type { PxConfig } from "./config";
-import { GAME_METAS } from "./gameDetect";
+import { containsPath } from "./commandTargets";
+import { contentRoots, ownerRoot, writableRoots } from "./contentRoots";
+import { metaFor } from "./meta";
 import {
   assertMapRevision,
   parseMapCsv,
@@ -17,13 +19,6 @@ import { mapEditorHtml } from "./webviews/mapEditor/html";
 
 const MAX_IMAGE_BYTES = 160 * 1024 * 1024;
 const MAX_IMAGE_PIXELS = 180_000_000;
-const inside = (root: string, file: string): boolean => {
-  const relative = path.relative(root, file);
-  return (
-    relative === "" ||
-    (!relative.startsWith(".." + path.sep) && relative !== ".." && !path.isAbsolute(relative))
-  );
-};
 async function fingerprint(uri: vscode.Uri): Promise<string> {
   const stat = await fs.stat(uri.fsPath);
   if (stat.size > 8 * 1024 * 1024) throw new Error("Map tables are limited to 8 MiB.");
@@ -32,10 +27,23 @@ async function fingerprint(uri: vscode.Uri): Promise<string> {
     .digest("hex");
 }
 
+async function safeRealpath(file: string): Promise<string | undefined> {
+  try {
+    return await fs.realpath(file);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
 async function ownsMapFile(realFile: string, config: PxConfig): Promise<boolean> {
-  if (config.gamePath && inside(await fs.realpath(config.gamePath), realFile)) return false;
-  for (const root of [config.modPath, ...config.workspaceMods]) {
-    if (root && inside(await fs.realpath(root), realFile)) return true;
+  if (config.gamePath) {
+    const game = await safeRealpath(config.gamePath);
+    if (game && containsPath(game, realFile)) return false;
+  }
+  for (const root of writableRoots(config)) {
+    const realRoot = await safeRealpath(root);
+    if (realRoot && containsPath(realRoot, realFile)) return true;
   }
   return false;
 }
@@ -59,26 +67,17 @@ export function createMapTools(
     requested?: vscode.Uri
   ): Promise<void> {
     const config = getConfig();
-    const profile = GAME_METAS[config.gameId]?.fileTools?.map;
+    const profile = metaFor(config.gameId).fileTools?.map;
     if (!profile) throw new Error("Map tools are not verified for this game. Open the source file as text.");
-    const writableRoots = [config.modPath, ...config.workspaceMods].filter((root): root is string => !!root);
-    const candidates = [...writableRoots, ...config.parentPaths, config.gamePath].filter(
-      (root): root is string => !!root
-    );
+    const candidates = contentRoots(config, { precedence: "configured" });
     const selected = document?.uri ?? requested;
-    const owner = selected
-      ? candidates.filter((root) => inside(root, selected.fsPath)).sort((a, b) => b.length - a.length)[0]
-      : (config.modPath ?? config.gamePath);
+    const owner = selected ? ownerRoot(selected.fsPath, candidates) : (config.modPath ?? config.gamePath);
     if (!owner) throw new Error("Open a file inside a configured mod or game folder first.");
-    const roots = [
-      ...new Set(
-        [
-          owner,
-          ...config.parentPaths.filter((root) => !config.workspaceMods.includes(root)).reverse(),
-          config.gamePath,
-        ].filter((root): root is string => !!root)
-      ),
-    ];
+    const roots = contentRoots(config, {
+      precedence: "overlay",
+      owner,
+      excludeWorkspaceFromParents: true,
+    });
     async function find(relative: string): Promise<vscode.Uri | undefined> {
       if (path.isAbsolute(relative) || relative.split(/[\\/]/).includes(".."))
         throw new Error("Map references must stay inside their content folder.");
@@ -86,7 +85,7 @@ export function createMapTools(
         const file = path.resolve(root, relative);
         try {
           const [realRoot, realFile] = await Promise.all([fs.realpath(root), fs.realpath(file)]);
-          if (!inside(realRoot, realFile))
+          if (!containsPath(realRoot, realFile))
             throw new Error("Map resource resolves outside its content folder.");
           return vscode.Uri.file(file);
         } catch (error) {
@@ -101,20 +100,33 @@ export function createMapTools(
       provinces: profile.provincesPath,
     };
     const configUri = await find(profile.configPaths[0]);
+    let mapConfigDoc: vscode.TextDocument | undefined;
     let mapConfigText = "";
-    if (configUri) {
-      if ((await fs.stat(configUri.fsPath)).size > 1024 * 1024)
-        throw new Error("Map configuration exceeds the 1 MiB limit. Open it as text.");
-      const text = (await vscode.workspace.openTextDocument(configUri)).getText();
-      mapConfigText = text;
+    let mapConfigDisk: string | undefined;
+    let mapConfigInvalidated = false;
+    const parseMapReferences = (text: string) => {
+      const next = {
+        definition: profile.definitionPath,
+        adjacency: profile.adjacencyPath,
+        provinces: profile.provincesPath,
+      };
       for (const [key, name] of [
         ["definition", "definitions"],
         ["adjacency", "adjacencies"],
         ["provinces", "provinces"],
       ] as const) {
         const match = new RegExp(`^\\s*${name}\\s*=\\s*"([^"\\r\\n]+)"`, "m").exec(text);
-        if (match) references[key] = path.posix.join(path.posix.dirname(profile.configPaths[0]), match[1]);
+        if (match) next[key] = path.posix.join(path.posix.dirname(profile.configPaths[0]), match[1]);
       }
+      return next;
+    };
+    if (configUri) {
+      if ((await fs.stat(configUri.fsPath)).size > 1024 * 1024)
+        throw new Error("Map configuration exceeds the 1 MiB limit. Open it as text.");
+      mapConfigDoc = await vscode.workspace.openTextDocument(configUri);
+      mapConfigText = mapConfigDoc.getText();
+      mapConfigDisk = await fingerprint(configUri);
+      Object.assign(references, parseMapReferences(mapConfigText));
     }
     const tables = new Map<
       string,
@@ -124,7 +136,7 @@ export function createMapTools(
       const relative = references[kind];
       const uri =
         document &&
-        inside(owner, document.uri.fsPath) &&
+        containsPath(owner, document.uri.fsPath) &&
         path.relative(owner, document.uri.fsPath).replaceAll("\\", "/") === relative
           ? document.uri
           : await find(relative);
@@ -275,6 +287,17 @@ export function createMapTools(
     };
     const subscriptions = [
       vscode.workspace.onDidChangeTextDocument((event) => {
+        if (mapConfigDoc && event.document === mapConfigDoc) {
+          const next = parseMapReferences(event.document.getText());
+          if (next.definition !== references.definition || next.adjacency !== references.adjacency) {
+            mapConfigInvalidated = true;
+            send({
+              type: "error",
+              message: "The map configuration changed selected tables. Reopen Map Tools before editing.",
+            });
+          }
+          return;
+        }
         if ([...tables.values()].some((table) => table.doc === event.document)) update();
       }),
       vscode.workspace.onDidSaveTextDocument((saved) => {
@@ -336,6 +359,32 @@ export function createMapTools(
           busy = true;
           try {
             assertMapRevision(table.doc.version, m.version);
+            if (mapConfigInvalidated)
+              throw new Error(
+                "The map configuration changed selected tables. Reopen Map Tools before editing."
+              );
+            const currentConfigUri = await find(profile.configPaths[0]);
+            if (currentConfigUri?.toString() !== configUri?.toString()) {
+              mapConfigInvalidated = true;
+              throw new Error(
+                "The map configuration changed selected tables. Reopen Map Tools before editing."
+              );
+            }
+            if (configUri) {
+              const liveConfig = mapConfigDoc?.getText();
+              const nextRefs = liveConfig ? parseMapReferences(liveConfig) : undefined;
+              if (
+                (nextRefs &&
+                  (nextRefs.definition !== references.definition ||
+                    nextRefs.adjacency !== references.adjacency)) ||
+                (mapConfigDisk !== undefined && (await fingerprint(configUri)) !== mapConfigDisk)
+              ) {
+                mapConfigInvalidated = true;
+                throw new Error(
+                  "The map configuration changed selected tables. Reopen Map Tools before editing."
+                );
+              }
+            }
             if ((await fs.realpath(table.doc.uri.fsPath)) !== table.realPath)
               throw new Error("The table path changed. Reopen Map Tools before editing.");
             if ((await fingerprint(table.doc.uri)) !== table.disk)
@@ -344,7 +393,7 @@ export function createMapTools(
               );
             const currentConfig = getConfig();
             const authorizedConfig = authorizationKey(currentConfig);
-            if (currentConfig.gameId !== config.gameId || !GAME_METAS[currentConfig.gameId]?.fileTools?.map)
+            if (currentConfig.gameId !== config.gameId || !metaFor(currentConfig.gameId).fileTools?.map)
               throw new Error("The game profile changed. Reopen Map Tools before editing.");
             table.writable = await ownsMapFile(table.realPath, currentConfig);
             if (!table.writable || !vscode.workspace.isTrusted)
@@ -404,7 +453,7 @@ export function createMapTools(
   return {
     provider,
     async open(uri) {
-      if (!GAME_METAS[getConfig().gameId]?.fileTools?.map) {
+      if (!metaFor(getConfig().gameId).fileTools?.map) {
         void vscode.window.showInformationMessage("Map tools are not verified for this game.");
         return;
       }

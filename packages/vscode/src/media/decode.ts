@@ -120,7 +120,11 @@ export async function decodeBankSample(options: DecodeBankSampleOptions): Promis
     options.signal?.throwIfAborted();
     return output;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    if (error instanceof MediaFormatError) {
+      await rm(output, { force: true });
+    } else if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw error;
+    }
   }
   options.signal?.throwIfAborted();
   const temporary = await mkdtemp(join(options.cacheDir, "decode-"));
@@ -188,7 +192,17 @@ export async function decodeBankSample(options: DecodeBankSampleOptions): Promis
     }
     options.signal?.throwIfAborted();
     validateWav(await readBounded(wav, MAX_WAV_BYTES));
-    await rename(wav, output);
+    try {
+      await rename(wav, output);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "EEXIST" || code === "EPERM" || code === "EBUSY") {
+        // Another concurrent decode or audio reader already holds a valid cached copy.
+        validateWav(await readBounded(output, MAX_WAV_BYTES));
+        return output;
+      }
+      throw error;
+    }
     return output;
   } finally {
     await rm(temporary, { recursive: true, force: true });

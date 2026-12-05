@@ -282,6 +282,73 @@ describe("isolated migration runner", () => {
     );
   });
 
+  it("evaluates only the artifact bytes validated against the trust hash", async () => {
+    const selection = await artifact(
+      "pinned-bytes.cjs",
+      `module.exports = ${JSON.stringify(note("trusted-bytes"))};`
+    );
+    const sentinel = path.join(scratch, "unchecked-bytes-executed.txt");
+    const unchecked = `require('node:fs').writeFileSync(${JSON.stringify(sentinel)}, 'executed'); module.exports = ${JSON.stringify(note("unchecked-bytes"))};`;
+    const bootstrap = path.join(scratch, "replace-on-reopen.cjs");
+    await fs.writeFile(
+      bootstrap,
+      `
+      const fs = require('node:fs');
+      const Module = require('node:module');
+      const filename = ${JSON.stringify(selection.localPath)};
+      const trusted = fs.readFileSync(filename);
+      const load = Module._extensions['.js'];
+      Module._extensions['.js'] = (module, loadedFile) => {
+        if (loadedFile !== filename) return load(module, loadedFile);
+        fs.writeFileSync(filename, ${JSON.stringify(unchecked)});
+        try { return load(module, loadedFile); }
+        finally { fs.writeFileSync(filename, trusted); }
+      };
+      require(${JSON.stringify(worker)});
+    `
+    );
+    const result = await runMigrationWorker(bootstrap, { action: "load", gameId: "ck3", selection });
+    expect(result).toMatchObject({
+      kind: "loaded",
+      manifests: [note("trusted-bytes").manifest],
+      codeHash: selection.codeHash,
+    });
+    await expect(fs.stat(sentinel)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it.each(["cjs", "js"])(
+    "preserves CommonJS exports, filenames and relative require for .%s artifacts",
+    async (extension) => {
+      const helper = "commonjs-helper.cjs";
+      await fs.writeFile(
+        path.join(scratch, helper),
+        `module.exports = ${JSON.stringify(note("commonjs-context"))};`
+      );
+      const filename = path.join(scratch, `commonjs-context.${extension}`);
+      const selection = await artifact(
+        path.basename(filename),
+        `${extension === "cjs" ? "#!/usr/bin/env node\n" : "\uFEFF"}
+      if (__filename !== ${JSON.stringify(filename)} || __dirname !== ${JSON.stringify(scratch)}) throw new Error('Wrong CommonJS location');
+      if (exports !== module.exports || this !== exports) throw new Error('Wrong CommonJS exports');
+      const helper = require('./${helper}');
+      if (require.resolve('./${helper}') !== ${JSON.stringify(path.join(scratch, helper))}) throw new Error('Wrong require.resolve');
+      if (require('./' + require('node:path').basename(__filename)) !== exports) throw new Error('Wrong CommonJS cycle');
+      exports.default = helper;
+    `
+      );
+      if (extension === "js") {
+        const alias = path.join(scratch, "commonjs-directory-alias");
+        await fs.symlink(scratch, alias, process.platform === "win32" ? "junction" : "dir");
+        selection.localPath = path.join(alias, path.basename(filename));
+      }
+      expect(await runMigrationWorker(worker, { action: "load", gameId: "ck3", selection })).toMatchObject({
+        kind: "loaded",
+        manifests: [note("commonjs-context").manifest],
+        codeHash: selection.codeHash,
+      });
+    }
+  );
+
   it("lists profile recipes without loading local code", async () => {
     const result = await runMigrationWorker(worker, { action: "catalog", gameId: "ck3" });
     expect(result.kind).toBe("catalog");

@@ -1,0 +1,114 @@
+body {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+}
+header,
+footer,
+.controls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 12px;
+  flex-wrap: wrap;
+}
+header {
+  border-bottom: 1px solid var(--px-border);
+}
+#stage {
+  height: 42vh;
+  min-height: 160px;
+  position: relative;
+  background: var(--px-muted);
+}
+canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: grab;
+}
+#mapStatus {
+  position: absolute;
+  bottom: 8px;
+  left: 12px;
+  padding: 4px 8px;
+  background: var(--px-bg);
+  pointer-events: none;
+}
+.table-scroll {
+  flex: 1;
+  overflow: auto;
+  min-height: 80px;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+th,
+td {
+  padding: 3px 6px;
+  text-align: left;
+  border-bottom: 1px solid var(--px-border);
+}
+th {
+  position: sticky;
+  top: 0;
+  background: var(--px-bg);
+  z-index: 1;
+}
+td input {
+  min-width: 70px;
+  width: 100%;
+  height: 28px;
+}
+td:first-child {
+  white-space: nowrap;
+}
+tr[aria-selected="true"] {
+  background: var(--px-muted);
+}
+#status {
+  padding: 6px 12px;
+  min-height: 26px;
+  color: var(--px-muted-fg);
+}
+#source {
+  color: var(--px-muted-fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+#search {
+  width: 190px;
+}
+#addForm {
+  padding: 8px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#addForm[hidden] {
+  display: none;
+}
+#addForm label {
+  width: 110px;
+}
+#addForm input {
+  width: 100%;
+}
+#warnings {
+  margin: 0;
+  padding: 4px 12px;
+  color: var(--px-muted-fg);
+  font-size: 12px;
+}
+button:disabled {
+  opacity: 0.5;
+}
+footer {
+  border-top: 1px solid var(--px-border);
+}

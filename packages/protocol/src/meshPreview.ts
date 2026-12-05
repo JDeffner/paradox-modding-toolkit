@@ -113,6 +113,8 @@ export interface MeshPreviewParams {
   uri: string;
   /** Select a named pdxmesh/entity when an asset contains several definitions. */
   name?: string;
+  /** Disambiguate a same-name pdxmesh and entity in one asset file. */
+  kind?: string;
   vanilla?: boolean;
   /** Animation ID in the selected mesh definition. */
   animation?: string;

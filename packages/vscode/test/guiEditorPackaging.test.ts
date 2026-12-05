@@ -89,6 +89,7 @@ describe("the webview bundles ship in the vsix", () => {
     for (const file of [
       "webviewRuntime",
       "mediaWorker",
+      "tools/mesh",
       "tools/map",
       "tools/particles",
       "tools/media",

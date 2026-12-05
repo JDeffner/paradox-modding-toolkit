@@ -725,6 +725,7 @@ window.addEventListener("message", (event: MessageEvent<HostToApp>) => {
           send({
             type: "choose",
             name: choice.name,
+            kind: choice.kind,
             ...(choice.animation ? { meshUri: choice.source.uri, animation: choice.animation } : {}),
           });
         }

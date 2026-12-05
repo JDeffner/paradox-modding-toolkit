@@ -115,16 +115,24 @@ export function decodeAnimation(bytes: Uint8Array): DecodedAnimation {
   for (const channel of ["t", "q", "s"] as const) {
     const property = packed.get(channel);
     if (!property) continue;
+    // Pre-filter participating tracks so sparse clips scale with active tracks, not total bones.
+    const active = layouts
+      .filter((layout) => layout.mask.includes(channel))
+      .map((layout) => ({
+        destination:
+          channel === "t"
+            ? layout.track.translations!
+            : channel === "q"
+              ? layout.track.rotations!
+              : layout.track.scales!,
+        width: channel === "t" ? 3 : channel === "q" ? 4 : layout.scaleWidth,
+      }));
+    const outputWidth = channel === "q" ? 4 : 3;
     let offset = property.offset;
     for (let frame = 0; frame < frameCount; frame++) {
-      for (const layout of layouts) {
-        if (!layout.mask.includes(channel)) continue;
-        const { track } = layout;
-        const destination =
-          channel === "t" ? track.translations! : channel === "q" ? track.rotations! : track.scales!;
-        const width = channel === "t" ? 3 : channel === "q" ? 4 : layout.scaleWidth;
-        const outputWidth = channel === "q" ? 4 : 3;
-        const start = frame * outputWidth;
+      const start = frame * outputWidth;
+      for (const entry of active) {
+        const { destination, width } = entry;
         for (let component = 0; component < width; component++) {
           const value = reader.view.getFloat32(offset, true);
           if (!Number.isFinite(value)) reader.fail(`Non-finite animation '${channel}' sample`, offset);

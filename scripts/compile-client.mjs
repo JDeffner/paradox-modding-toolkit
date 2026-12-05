@@ -41,6 +41,7 @@ const builds = [
   {
     ...common,
     entryPoints: {
+      mesh: "src/meshEditor.ts",
       map: "src/mapEditor.ts",
       particles: "src/particleEditor.ts",
       media: "src/mediaEditor.ts",

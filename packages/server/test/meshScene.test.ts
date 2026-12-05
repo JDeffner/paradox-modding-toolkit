@@ -726,4 +726,34 @@ describe("mesh scene resolution", () => {
     expect(limited.limitation).toContain("Asset indexing is disabled");
     expect(limited.limitation).not.toContain("Select a named asset");
   });
+
+  it("disambiguates same-name pdxmesh and entity definitions by kind and respects indexing policy", async () => {
+    const meshA = write(mod, "gfx/models/a.mesh", Buffer.from(mesh("a.dds")));
+    const meshB = write(mod, "gfx/models/b.mesh", Buffer.from(mesh("b.dds")));
+    const asset = write(
+      mod,
+      "gfx/models/shared.asset",
+      'pdxmesh = { name = "shared" file = "a.mesh" }\n' +
+        'pdxmesh = { name = "other" file = "b.mesh" }\n' +
+        'entity = { name = "shared" pdxmesh = "other" }\n'
+    );
+    const initial = await computeMeshPreview({ uri: uri(asset) }, deps);
+    expect(initial.choices?.map((c) => `${c.name}:${c.kind}`)).toEqual([
+      "shared:pdxmesh",
+      "other:pdxmesh",
+      "shared:entity",
+    ]);
+    const asMesh = await computeMeshPreview({ uri: uri(asset), name: "shared", kind: "pdxmesh" }, deps);
+    expect(asMesh.scene?.mesh.fsPath).toBe(meshA);
+    const asEntity = await computeMeshPreview({ uri: uri(asset), name: "shared", kind: "entity" }, deps);
+    expect(asEntity.scene?.mesh.fsPath).toBe(meshB);
+
+    deps.settings.indexGroups = { assets: false };
+    const disabledGroup = await computeMeshUsages({ uri: uri(meshA) }, deps);
+    expect(disabledGroup.limitation).toContain("Asset indexing is disabled");
+    deps.settings.indexGroups = undefined;
+    deps.settings.indexExclude = ["gfx/**"];
+    const excluded = await computeMeshUsages({ uri: uri(meshA) }, deps);
+    expect(excluded.limitation).toContain("excludes some paths");
+  });
 });

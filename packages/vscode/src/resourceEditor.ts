@@ -2,8 +2,9 @@ import * as vscode from "vscode";
 import * as fs from "fs/promises";
 import * as path from "path";
 import type { PxConfig } from "./config";
-import { GAME_METAS } from "./gameDetect";
-import { resolveProfile } from "@px-lsp/server/games/registry";
+import { containsPath } from "./commandTargets";
+import { contentRoots } from "./contentRoots";
+import { metaFor } from "./meta";
 import { resourceDeclarationGroups } from "@px-lsp/server/features/resourceDeclarations";
 import { inspectResource, PreviewRevision, type InspectedReference } from "./resourceInspection";
 import { resourcePreviewHtml } from "./webviews/resourcePreview/html";
@@ -19,20 +20,13 @@ const MEDIA = /\.(ttf|otf|wav|ogg|mp3|bank|bk2)$/i;
 const MESH = /\.(mesh|anim|asset)$/i;
 const fileKey = (file: string): string =>
   process.platform === "win32" ? path.resolve(file).toLowerCase() : path.resolve(file);
-const inside = (root: string, file: string): boolean => {
-  const relative = path.relative(root, file);
-  return (
-    relative === "" ||
-    (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
-  );
-};
 
 /** Canonical containment applies again before each open/decode, including symlinks. */
 export async function checkedResource(file: string, roots: readonly string[]): Promise<string> {
   const realFile = await fs.realpath(file);
   for (const root of roots) {
     try {
-      if (inside(await fs.realpath(root), realFile)) return realFile;
+      if (containsPath(await fs.realpath(root), realFile)) return realFile;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
@@ -43,13 +37,13 @@ export async function checkedResource(file: string, roots: readonly string[]): P
 export function createResourceTools(
   context: vscode.ExtensionContext,
   getConfig: () => PxConfig
-): { open(uri?: vscode.Uri): Promise<void> } {
+): { open(uri?: vscode.Uri): Promise<void>; dispose(): void } {
   return {
     async open(requested) {
       let panel: vscode.WebviewPanel | undefined;
       try {
         const config = getConfig();
-        const metadata = GAME_METAS[config.gameId]?.fileTools;
+        const metadata = metaFor(config.gameId).fileTools;
         if (!metadata)
           throw new Error("Resource inspection is not verified for this game. Open the source as text.");
         const uri = requested ?? vscode.window.activeTextEditor?.document.uri;
@@ -59,16 +53,7 @@ export function createResourceTools(
           !metadata.textExtensions.includes(path.extname(uri.fsPath).toLowerCase())
         )
           throw new Error("Open a supported resource text file first.");
-        const roots = [
-          ...new Set(
-            [
-              config.modPath,
-              ...[...(config.workspaceMods ?? [])].reverse(),
-              ...[...config.parentPaths].reverse(),
-              config.gamePath,
-            ].filter((root): root is string => !!root)
-          ),
-        ];
+        const roots = contentRoots(config, { precedence: "overlay" });
         await checkedResource(uri.fsPath, roots);
         const document = await vscode.workspace.openTextDocument(uri);
         const source = webviewSource(context);
@@ -103,7 +88,7 @@ export function createResourceTools(
           const relative = value.replace(/\\/g, "/");
           if (path.isAbsolute(relative) || /^[A-Za-z]:/.test(relative) || relative.split("/").includes(".."))
             return undefined;
-          const owner = roots.find((root) => inside(root, uri!.fsPath));
+          const owner = roots.find((root) => containsPath(root, uri!.fsPath));
           if (!owner) return undefined;
           const local = path.relative(owner, path.dirname(uri!.fsPath));
           for (const root of roots) {
@@ -129,9 +114,7 @@ export function createResourceTools(
           };
           const target = reference.field && metadata!.modifierAnimationFields[reference.field];
           if (!target) return undefined;
-          const folders = resolveProfile(config.gameId)
-            .schema.filter((entry) => entry.kind === target.kind)
-            .map((entry) => entry.path);
+          const folders = target.folders;
           const shadowed = new Set<string>();
           for (const root of roots) {
             let winner: { file: string; members: Map<string, number> } | undefined;
@@ -520,5 +503,6 @@ export function createResourceTools(
         void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
       }
     },
+    dispose() {},
   };
 }

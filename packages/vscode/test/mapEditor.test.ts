@@ -324,4 +324,29 @@ describe("map table host writer", () => {
     );
     expect(host.apply).not.toHaveBeenCalled();
   });
+  it("rejects edits when default.map changes the selected table", async () => {
+    const view = panel();
+    await tool.provider.resolveCustomTextEditor(
+      document as unknown as VSCode.TextDocument,
+      view.panel,
+      {} as VSCode.CancellationToken
+    );
+    await fs.writeFile(
+      path.join(root, "map_data/default.map"),
+      'definitions = "other_definition.csv"\nadjacencies = "adjacencies.csv"\nprovinces = "provinces.png"\n'
+    );
+    await view.send({
+      type: "edit",
+      kind: "definition",
+      version: 2,
+      edit: { type: "cell", line: 1, column: 4, value: "EDITED" },
+    });
+    expect(view.messages).toContainEqual(
+      expect.objectContaining({
+        type: "error",
+        message: expect.stringContaining("map configuration changed"),
+      })
+    );
+    expect(host.apply).not.toHaveBeenCalled();
+  });
 });

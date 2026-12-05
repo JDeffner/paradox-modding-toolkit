@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.2 (prerelease)
+
+Hardening, correctness and maintainability follow-up on the 0.6.1 file tools prerelease.
+
+- Fix Particle Node Editor pin renames for PascalCase `InputPins`/`OutputPins` graphs so downstream `LinkedPin` and `PinId` references stay synchronized, and reject self-loops and multi-node cycles before applying edits. Enforce workspace trust and ignore missing configured roots in Particle Editor read-only checks.
+- Fix sparse `.anim` decoding stalls by pre-filtering active bone tracks per channel outside the frame loop. Disambiguate same-name `pdxmesh` and `entity` definitions with `kind` in 3D Preview, bound disk reads before allocating `.asset`/`.particle2` text, and align `paradox/meshUsages` coverage warnings with `indexGroups.assets` and `indexExclude`.
+- Allow localization declarations (`paradox-loc`) to initiate safe rename, and clear transient definitions when closing a non-active-language localization file. Evaluate local CommonJS migration artifacts directly from their trust-hashed captured bytes.
+- Invalidate Map Tools edits if `default.map` is created or changed to select different tables, evict corrupted cached WAV samples in Media Preview, and keep `px.indexing.exclude` scoped to workspace settings without copying User exclusions.
+- Make the script parser pure (removing its game-registry dependency), shrinking lazy `particles.js` and `resources.js` host bundles by over 2 MB each. Move 3D Preview (`mesh.js`) into lazy `dist/tools/`, unify content-root precedence and shared strict-CSP webview HTML shells, extract modular server handler and command registrars, and enforce the plain-Node `server`/`protocol` boundary in ESLint and release CI.
+
 ## 0.6.1 (prerelease)
 
 Preview of the new file tools and indexing controls. Built on Toolkit 0.6.0. Focused CK3 checks cover the workflows below. Hands-on testing on a range of mods is still limited.

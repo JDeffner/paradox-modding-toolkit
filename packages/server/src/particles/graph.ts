@@ -12,14 +12,41 @@ import type {
 export type { ParticleTemplate, SourceEdit } from "./types";
 
 export function particleTemplateKey(node: ParticleGraphNode): string {
-  const signature = node.properties.filter(
-    (item) => norm(item.name) === "graph" || /^(input_pins|output_pins)\./i.test(item.name)
-  );
+  const signature = node.properties.filter((item) => norm(item.name) === "graph" || isPinProperty(item.name));
   return signature.length
     ? `${node.kind}:${JSON.stringify(signature.map((item) => [item.name, item.value]))}`
     : node.kind;
 }
 const norm = (value: string): string => value.replaceAll("_", "").toLowerCase();
+function isPinProperty(name: string): boolean {
+  const root = norm(name.split(".")[0] ?? "");
+  return root === "inputpins" || root === "outputpins";
+}
+function pinNameDirection(name: string): "input" | "output" | undefined {
+  const parts = name.split(".").map(norm);
+  if (parts.length !== 3 || parts[1] !== "pin" || parts[2] !== "name") return undefined;
+  if (parts[0] === "inputpins") return "input";
+  if (parts[0] === "outputpins") return "output";
+  return undefined;
+}
+function createsCycle(nodes: readonly NodeSource[], sourceId: number, targetId: number): boolean {
+  if (sourceId === targetId) return true;
+  const byId = new Map(nodes.map((item) => [item.model.id, item]));
+  const visited = new Set<number>([sourceId]);
+  const stack = [sourceId];
+  while (stack.length) {
+    const current = byId.get(stack.pop()!);
+    if (!current) continue;
+    for (const link of current.model.links) {
+      if (link.node === targetId) return true;
+      if (!visited.has(link.node)) {
+        visited.add(link.node);
+        stack.push(link.node);
+      }
+    }
+  }
+  return false;
+}
 const rows = (block: BlockNode | RootNode): AssignmentNode[] =>
   block.statements.filter((item): item is AssignmentNode => item.kind === "assignment");
 function field(block: BlockNode | RootNode, name: string): AssignmentNode | undefined {
@@ -234,14 +261,14 @@ export function editParticleGraph(
       const property = node!.model.properties.find(
         (item) => JSON.stringify(item.path) === JSON.stringify(mutation.path)
       );
+      const direction = property ? pinNameDirection(property.name) : undefined;
       if (
-        property &&
-        /^(input_pins|output_pins)\.pin\.name$/i.test(property.name) &&
+        direction &&
         oldValue.kind === "scalar" &&
         newValue.kind === "scalar" &&
         oldValue.text !== newValue.text
       ) {
-        const input = /^input_pins/i.test(property.name);
+        const input = direction === "input";
         if ((input ? node!.model.inputs : node!.model.outputs).includes(newValue.text))
           throw new Error("A pin with that name already exists.");
         quote(newValue.text);
@@ -272,6 +299,8 @@ export function editParticleGraph(
       ]);
       if (!knownInputs.has(mutation.pin) || !knownOutputs.has(mutation.output))
         throw new Error("Choose pins observed in this graph or its templates.");
+      if (createsCycle(graph.nodes, mutation.node, node!.model.id))
+        throw new Error("This connection creates a cycle in the particle graph.");
       const prior = node!.links.get(mutation.pin);
       if (prior?.value?.kind === "block") {
         const sourceField = field(prior.value, "linked_node")!;
@@ -356,7 +385,7 @@ export function particleTemplates(text: string): ParticleTemplate[] {
         key,
         label: reference
           ? `${node.kind} ${reference}`
-          : node.properties.some((item) => /^(input_pins|output_pins)\./i.test(item.name))
+          : node.properties.some((item) => isPinProperty(item.name))
             ? `${node.kind} (${node.inputs.join(", ")} → ${node.outputs.join(", ")})`
             : node.kind,
         source: text,

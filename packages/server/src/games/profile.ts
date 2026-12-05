@@ -1,5 +1,5 @@
 /**
- * The GameProfile boundary (docs/PLAN.md §3): everything game-specific lives
+ * The GameProfile boundary: everything game-specific lives
  * behind this interface, in one module per game under games/. The engine and
  * features never name a game, they read the active profile (games/active.ts)
  * or the SchemaData built from it (schema/loader.ts).
@@ -67,8 +67,8 @@ export interface FileToolsProfile {
   /** Text extensions verified in the installed corpus, opened on demand. */
   textExtensions: string[];
   particle: boolean;
-  /** Modifierpack scalar field to the schema database and its named group. */
-  modifierAnimationFields: Record<string, { kind: string; group: string }>;
+  /** Modifierpack scalar field to the schema database, its named group, and its verified folders. */
+  modifierAnimationFields: Record<string, { kind: string; group: string; folders: string[] }>;
   map: {
     configPaths: string[];
     csvRoles: Record<string, { columns: string[]; header: boolean; sentinelId: number; defaults?: string[] }>;
@@ -215,8 +215,10 @@ export interface GameMeta {
    * (`Tag: name, Categories: ...` lines).
    */
   scriptDocs?: { format: "classic" | "markdown"; modifiers: "classic" | "masked-block" | "tag-line" };
+  /** Whether the game ships `_*.info` format documentation files inside its data directory. */
+  formatDocs?: boolean;
   /** External deep-validation tool (the tiger family), when one exists. */
-  tiger?: { binaryName: string; repoSlug: string; confName: string };
+  tiger?: { binaryName: string; repoSlug: string; confName: string; storageSubdir?: string };
   /**
    * The loc keys the game formats dates through, for generating a
    * `px.calendar` display calendar's game-side localization. Only for games

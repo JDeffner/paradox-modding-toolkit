@@ -14,11 +14,6 @@ export function metaFor(gameId: string): GameMeta {
   return GAME_METAS[gameId] ?? ck3Meta;
 }
 
-/** True for the CK3 profile — the gate for the few genuinely CK3-only features. */
-export function isCk3(gameId: string): boolean {
-  return gameId === ck3Meta.id;
-}
-
 /**
  * Whether the GUI editor may open for this game: it draws measured pixels, so
  * it needs the game's own in-game-measured text metrics. Data, not a game list,
@@ -62,7 +57,7 @@ export function coaDesignerSupported(gameId: string): boolean {
  * folder plus a search on the game's modding wiki.
  */
 export function hasFormatDocs(gameId: string): boolean {
-  return isCk3(gameId);
+  return metaFor(gameId).formatDocs === true;
 }
 
 /**
