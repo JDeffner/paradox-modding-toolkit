@@ -16,7 +16,7 @@ import { execFile } from "child_process";
 import { createHash } from "crypto";
 import { promisify } from "util";
 import type { GameMeta } from "@px-lsp/server/games/profile";
-import { isCk3, metaFor } from "./meta";
+import { metaFor } from "./meta";
 
 /**
  * Both child processes run on the extension host thread. execFileSync blocked
@@ -142,11 +142,10 @@ export interface TigerFlavor {
 export function tigerFlavorFor(gameId: string): TigerFlavor | null {
   const meta: GameMeta = metaFor(gameId);
   if (!meta.tiger) return null;
-  // CK3 keeps the pre-multi-game folder name so existing downloads survive.
   return {
     prefix: meta.tiger.binaryName,
     repoSlug: meta.tiger.repoSlug,
-    subdir: isCk3(meta.id) ? "tiger" : `tiger-${meta.id}`,
+    subdir: meta.tiger.storageSubdir ?? `tiger-${meta.id}`,
   };
 }
 

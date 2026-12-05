@@ -8,11 +8,33 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import { DefinesIndex } from "../src/data/defines";
 import { ServerData } from "../src/serverData";
 import { provideHover } from "../src/features/hover";
+import * as path from "path";
 
 const JOMINI = "F:/game/../jomini/common/defines/00_defines.txt";
 const GAME = "F:/game/common/defines/00_defines.txt";
 
 describe("defines harvest", () => {
+  it("merges unsaved-only candidates once in file order and filters before reads", () => {
+    const root = path.resolve(".local/testing/defines-open-candidates");
+    const first = path.join(root, "common/defines/aa.txt");
+    const last = path.join(root, "common/defines/zz.txt");
+    const excluded = path.join(root, "common/defines/excluded.txt");
+    const outside = path.join(root, "events/outside.txt");
+    const reads: string[] = [];
+    const idx = new DefinesIndex();
+    idx.addLayer(
+      root,
+      "mod",
+      (file) => file !== excluded,
+      (file) => {
+        reads.push(file);
+        return `NPolicy = { VALUE = ${file === first ? 1 : 2} }`;
+      },
+      [last, first, first, excluded, outside]
+    );
+    expect(reads).toEqual([first, last]);
+    expect(idx.resolve("NPolicy", "VALUE")?.winner.value).toBe("2");
+  });
   it("extracts namespaces, constants and scalar values", () => {
     const idx = new DefinesIndex();
     idx.harvestText(

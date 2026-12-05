@@ -39,7 +39,14 @@ const manifest = JSON.parse(fs.readFileSync(path.join(PKG_ROOT, "package.json"),
 const c = manifest.contributes;
 
 /** The languages we serve that are NOT the script language (server-side rule). */
-const NON_SCRIPT = ["paradox-loc", "paradox-gui", "paradox-mod", "paradox-info"];
+const NON_SCRIPT = [
+  "paradox-loc",
+  "paradox-gui",
+  "paradox-mod",
+  "paradox-info",
+  "paradox-resource",
+  "paradox-shader",
+];
 
 /** Every `when` / `enablement` string anywhere under `contributes`. */
 function clauses(node: unknown): string[] {

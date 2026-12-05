@@ -42,6 +42,8 @@ export interface PxConfig {
   excludedMods: string[];
   locLanguage: string;
   indexAssets: boolean;
+  indexGroups?: Partial<Record<"script" | "localization" | "gui" | "assets", boolean>>;
+  indexExclude?: string[];
   scopeInlayHints: boolean;
   hoverDetail: "compact" | "standard" | "full";
   completionMode: "minimal" | "examples" | "names";
@@ -66,7 +68,7 @@ export interface PxConfig {
    * this is game-agnostic: `looksLikeMod` accepts a `.metadata/` descriptor and
    * `gameDataDir` accepts any Jomini install layout, so a Vic3 or EU5 workspace
    * lights the same UI up. Anything that really is CK3-only gates on
-   * `isCk3(cfg.gameId)` instead (see px.guiEditorSupported). The machine-scope
+   * profile capability helpers instead (see px.guiEditorSupported). The machine-scope
    * px.gamePath setting deliberately does NOT count: it is set once per
    * machine and would light the extension up in every window. */
   isCk3Workspace: boolean;
@@ -382,6 +384,12 @@ export function readConfig(resource?: vscode.Uri): PxConfig {
     locLanguage: (cfg.get<string>("locLanguage") ?? "english").trim().toLowerCase() || "english",
     scopeInlayHints: cfg.get<boolean>("scopeInlayHints") ?? false,
     indexAssets: cfg.get<boolean>("indexAssets") ?? true,
+    indexGroups: {
+      script: cfg.get<boolean>("indexing.script") ?? true,
+      localization: cfg.get<boolean>("indexing.localization") ?? true,
+      gui: cfg.get<boolean>("indexing.gui") ?? true,
+    },
+    indexExclude: sanitizeStringList(cfg.get("indexing.exclude")),
     hoverDetail: cfg.get<"compact" | "standard" | "full">("hover.detail") ?? "standard",
     completionMode: cfg.get<"minimal" | "examples" | "names">("completion.mode") ?? "minimal",
     texturePreviewBackground: readTexturePreviewBackground(cfg.get("texturePreview.background")),

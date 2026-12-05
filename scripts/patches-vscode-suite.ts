@@ -77,15 +77,42 @@ async function checks(): Promise<void> {
     assert.equal(typeof id, "string", `${name} is in the rendered review queue`);
     await act(`[data-entry=${JSON.stringify(id)}]`, `select ${name}`);
   };
-  const filter = async (value: string) => {
-    await ui.eval(`new Promise((resolve,reject)=>{
-      const app=document.getElementById('app');let busy=false;
-      const timer=setTimeout(()=>{observer.disconnect();reject(new Error('Filter did not finish'));},15000);
-      const observer=new MutationObserver(()=>{if(app.getAttribute('aria-busy')==='true')busy=true;else if(busy){clearTimeout(timer);observer.disconnect();resolve(true);}});
-      observer.observe(app,{attributes:true,attributeFilter:['aria-busy']});
-      const select=document.getElementById('entry-filter');select.value=${JSON.stringify(value)};select.dispatchEvent(new Event('change',{bubbles:true}));
-    })`);
+  const choose = async (selector: string, label: string, awaitHost = false) => {
+    const optionId = await ui.eval(`(() => {
+      const button=document.querySelector(${JSON.stringify(selector)});
+      if(!button||button.tagName!=='BUTTON'||button.disabled)throw new Error('Choice is missing or disabled: '+${JSON.stringify(selector)});
+      button.scrollIntoView({block:'center'});const rect=button.getBoundingClientRect();
+      if(!rect.width||!rect.height)throw new Error('Choice is not rendered: '+${JSON.stringify(selector)});
+      button.click();
+      const list=document.querySelector('.px-menu-list[role="listbox"]');
+      if(!list||button.getAttribute('aria-expanded')!=='true')throw new Error('Choice menu did not open: '+${JSON.stringify(selector)});
+      if(list.getAttribute('aria-label')!==button.getAttribute('aria-label'))throw new Error('Choice menu has the wrong accessible label');
+      return [...list.querySelectorAll('[role="option"]')].find(option=>option.querySelector('.px-grow')?.textContent===${JSON.stringify(label)})?.id;
+    })()`);
+    assert.equal(typeof optionId, "string", `${label} is in the open choice menu`);
+    const optionSelector = `[id=${JSON.stringify(optionId)}]`;
+    if (awaitHost) await act(optionSelector, `choose ${label}`);
+    else
+      await ui.eval(`(() => {
+        const option=document.querySelector(${JSON.stringify(optionSelector)});
+        option.scrollIntoView({block:'nearest'});const rect=option.getBoundingClientRect();
+        if(!rect.width||!rect.height)throw new Error('Choice option is not rendered');
+        option.click();
+      })()`);
+    assert.equal(await ui.eval("Boolean(document.querySelector('.px-menu-list'))"), false);
+    assert.equal(
+      await ui.eval(
+        `document.querySelector(${JSON.stringify(selector)}).querySelector('.px-truncate').textContent`
+      ),
+      label
+    );
   };
+  const filter = (value: "attention" | "ready" | "all") =>
+    choose(
+      "#entry-filter",
+      { attention: "Needs review", ready: "Saved decisions", all: "All overlaps" }[value],
+      true
+    );
   const useSource = async (sourceName: string) => {
     const selector = await ui.eval(`(() => {
       const button=[...document.querySelectorAll('.contribution')].find(section=>section.querySelector('h3')?.textContent===${JSON.stringify(sourceName)})?.querySelector('[data-action="use-source"]');
@@ -99,12 +126,15 @@ async function checks(): Promise<void> {
     await ui.eval(`(() => {
       const summary=[...document.querySelectorAll('.decision summary')].find(item=>item.textContent==='Combine fields');
       if(!summary)throw new Error('Combine fields is missing');if(!summary.parentElement.open)summary.click();
-      if(${setChoices})for(const [key,name] of Object.entries({desc:'Synthetic source A',major:'Synthetic source C',is_shown:'Synthetic source C',effect:'Synthetic source B'})) {
-        const field=[...document.querySelectorAll('[data-field]')].find(select=>select.dataset.field===key);
-        const option=[...field.options].find(option=>option.textContent===name);if(!option)throw new Error('Missing field source '+name);
-        field.value=option.value;field.dispatchEvent(new Event('change',{bubbles:true}));
-      }
     })()`);
+    if (setChoices)
+      for (const [key, name] of Object.entries({
+        desc: "Synthetic source A",
+        major: "Synthetic source C",
+        is_shown: "Synthetic source C",
+        effect: "Synthetic source B",
+      }))
+        await choose(`[data-field=${JSON.stringify(key)}]`, name);
     await click("fields");
     await noError();
   };
@@ -150,8 +180,29 @@ async function checks(): Promise<void> {
     }
     await ui.sendWorkbench("Page.bringToFront", {});
     await ui.evalWorkbench(
-      "(()=>{const input=document.querySelector('.quick-input-widget input');input.focus();input.select();})()"
+      "(()=>{const input=document.querySelector('.quick-input-widget input');input.focus();})()"
     );
+    let parentPathSelected = false;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      for (const type of ["keyDown", "keyUp"])
+        await ui.sendWorkbench("Input.dispatchKeyEvent", {
+          type,
+          key: "a",
+          code: "KeyA",
+          windowsVirtualKeyCode: 65,
+          modifiers: 2,
+        });
+      parentPathSelected = Boolean(
+        await ui.evalWorkbench(`(() => {
+          const input=document.querySelector('.quick-input-widget input');
+          return input && document.activeElement===input && input.selectionStart===0 && input.selectionEnd===input.value.length;
+        })()`)
+      );
+      if (parentPathSelected) break;
+      await ui.evalWorkbench("document.querySelector('.quick-input-widget input').focus()");
+      await pause(100);
+    }
+    assert.ok(parentPathSelected, "Ctrl+A selects the complete current path before replacing it");
     await ui.sendWorkbench("Input.insertText", { text: `${scratch}${path.sep}` });
     for (let attempt = 0; attempt < 100; attempt++) {
       const selectedParent = await ui.evalWorkbench(`(() => {
@@ -207,7 +258,7 @@ async function checks(): Promise<void> {
       JSON.parse(await fs.readFile(path.join(createdRoot, ".px-toolkit/project.json"), "utf8")),
       { version: 1, gameId: "ck3" }
     );
-    assert.match(await fs.readFile(path.join(createdRoot, ".pxignore"), "utf8"), /\.git\//);
+    assert.match(await fs.readFile(path.join(createdRoot, ".pxignore"), "utf8"), /^\.git\r?$/m);
     const pointer = await fs.readFile(
       path.join(
         scratch,

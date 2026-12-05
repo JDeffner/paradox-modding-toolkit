@@ -107,6 +107,48 @@ describe("resolving a texture", () => {
     expect(after).not.toBe(before);
     expect(pngSize(after)).toEqual({ w: 128, h: 128 });
   });
+
+  it("manual invalidation refreshes changed bytes with unchanged size and timestamp at every cap", async () => {
+    const game = path.join(root, "game");
+    writeDds(game, "gfx/window.dds", 32);
+    const abs = path.join(game, "gfx/window.dds");
+    const timestamp = new Date("2020-01-01T00:00:00Z");
+    fs.utimesSync(abs, timestamp, timestamp);
+    const cache = cacheIn("storage", { gamePath: game });
+    const full = cache.resolveFile(abs)!;
+    const thumbnail = await cache.resolveFileAsync(abs, THUMBNAIL_MAX_DIM);
+    const original = fs.readFileSync(full);
+    const dds = fs.readFileSync(abs);
+    dds[dds.length - 4] ^= 0xff;
+    fs.writeFileSync(abs, dds);
+    fs.utimesSync(abs, timestamp, timestamp);
+    expect(cache.resolveFile(abs)).toBe(full);
+
+    cache.invalidateFile(abs);
+    expect(fs.existsSync(full)).toBe(true);
+    expect(fs.existsSync(thumbnail!)).toBe(true);
+    const refreshed = await cache.resolveFileAsync(abs);
+    expect(refreshed).not.toBe(full);
+    expect(fs.readFileSync(refreshed!).equals(original)).toBe(false);
+    expect(await cache.resolveFileAsync(abs, THUMBNAIL_MAX_DIM)).not.toBe(thumbnail);
+  });
+
+  it("refreshing one panel keeps a shared cached image usable by another open panel", () => {
+    const game = path.join(root, "game");
+    writeDds(game, "gfx/window.dds", 32);
+    const abs = path.join(game, "gfx/window.dds");
+    const meshPanel = cacheIn("storage", { gamePath: game });
+    const guiPanel = cacheIn("storage", { gamePath: game });
+    const oldImage = guiPanel.resolveFile(abs)!;
+    expect(meshPanel.resolveFile(abs)).toBe(oldImage);
+
+    meshPanel.invalidateFile(abs);
+    const newImage = meshPanel.resolveFile(abs)!;
+    expect(newImage).not.toBe(oldImage);
+    expect(guiPanel.resolveFile(abs)).toBe(oldImage);
+    expect(fs.existsSync(oldImage)).toBe(true);
+    expect(pngSize(oldImage)).toEqual({ w: 32, h: 32 });
+  });
 });
 
 describe("the off-thread decode", () => {

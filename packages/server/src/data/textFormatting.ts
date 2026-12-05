@@ -59,6 +59,8 @@ function parseColor(segment: string): Rgb | null {
 export class TextFormattingIndex {
   /** name -> the FIOS winner (first loaded, unless a later `override = yes`). */
   private byName = new Map<string, FormatEntry>();
+  /** Includes shadowed sources so removing their final block also refreshes the harvest. */
+  private sources = new Set<string>();
 
   constructor() {
     for (const name of ENGINE_BUILTINS) {
@@ -67,15 +69,37 @@ export class TextFormattingIndex {
   }
 
   /** Harvest every .gui file under `root/gui` whose text mentions `textformatting`. */
-  addLayer(root: string, layer: FormatLayer): void {
-    for (const file of listFiles(path.join(root, "gui"), ".gui").sort()) {
+  addLayer(
+    root: string,
+    layer: FormatLayer,
+    includeFile?: (file: string) => boolean,
+    readText?: (file: string) => string | null,
+    openFiles: readonly string[] = []
+  ): void {
+    const directory = path.join(root, "gui");
+    const candidates = new Map(listFiles(directory, ".gui").map((file) => [this.fileKey(file), file]));
+    for (const file of openFiles) {
+      const relative = path.relative(directory, file);
+      if (
+        relative === ".." ||
+        relative.startsWith(`..${path.sep}`) ||
+        path.isAbsolute(relative) ||
+        path.extname(file).toLowerCase() !== ".gui"
+      )
+        continue;
+      if (!candidates.has(this.fileKey(file))) candidates.set(this.fileKey(file), file);
+    }
+    for (const file of [...candidates.values()].sort()) {
+      if (includeFile && !includeFile(file)) continue;
       let text: string;
       try {
-        text = fs.readFileSync(file, "utf8").replace(/^﻿/, "");
+        const content = readText ? readText(file) : fs.readFileSync(file, "utf8");
+        if (content === null) continue;
+        text = content.replace(/^﻿/, "");
       } catch {
         continue;
       }
-      if (!text.includes("textformatting")) continue; // cheap prefilter
+      if (!text.toLowerCase().includes("textformatting")) continue; // cheap prefilter
       this.harvestText(text, file, layer);
     }
   }
@@ -86,8 +110,19 @@ export class TextFormattingIndex {
     for (const stmt of root.statements) {
       if (stmt.kind !== "assignment" || stmt.key.text.toLowerCase() !== "textformatting") continue;
       if (stmt.value?.kind !== "block") continue;
+      this.sources.add(this.fileKey(file));
       this.harvestBlock(stmt.value, file, layer, lines);
     }
+  }
+
+  private fileKey(file: string): string {
+    return typeof process !== "undefined" && process.platform === "win32"
+      ? path.normalize(file).toLowerCase()
+      : path.normalize(file);
+  }
+
+  hasSource(file: string): boolean {
+    return this.sources.has(this.fileKey(file));
   }
 
   private harvestBlock(block: BlockNode, file: string, layer: FormatLayer, lines: LineIndex): void {

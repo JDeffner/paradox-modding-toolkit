@@ -7,7 +7,8 @@
 import * as vscode from "vscode";
 import type { PxConfig } from "./config";
 import { isUnder } from "./config";
-import { isScriptLang, scriptLangFor, shouldRewriteAssociation } from "./langIds";
+import { isScriptLang, resourceLangFor, scriptLangFor, shouldRewriteAssociation } from "./langIds";
+import { GAME_METAS } from "./gameDetect";
 
 /**
  * The explorer resolves file icons from static language associations only, so
@@ -33,6 +34,10 @@ export async function ensureFileAssociations(cfg: PxConfig): Promise<void> {
     "*.mod": "paradox-mod",
     "**/localization/**/*.yml": "paradox-loc",
   };
+  for (const extension of GAME_METAS[cfg.gameId]?.fileTools?.textExtensions ?? []) {
+    if (extension === ".asset") wanted["**/music/**/*.asset"] = "paradox-resource";
+    else wanted[`*${extension}`] = resourceLangFor(`file${extension}`, [extension]) ?? script;
+  }
   const files = vscode.workspace.getConfiguration("files");
   const existing = files.get<Record<string, string>>("associations") ?? {};
   const missing = Object.entries(wanted).filter(([glob]) => !(glob in existing));
@@ -68,12 +73,24 @@ export function wireLanguageDetection(
 
     const lower = file.toLowerCase();
     const script = scriptLangFor(cfg.gameId);
+    const resource = resourceLangFor(file, GAME_METAS[cfg.gameId]?.fileTools?.textExtensions ?? []);
+    if (resource) {
+      const extension = /\.[^./\\]+$/.exec(lower)?.[0];
+      const associations =
+        vscode.workspace.getConfiguration("files", doc.uri).get<Record<string, string>>("associations") ?? {};
+      const explicit = extension ? associations[`*${extension}`] : undefined;
+      if (explicit && explicit !== resource && !isScriptLang(explicit)) return;
+    }
     try {
       // Also retargets a document already on ANOTHER script id: that is what a
       // persisted association from an older version (or from a workspace for a
       // different game) leaves behind on the open editors.
-      if (
-        (lower.endsWith(".txt") || (lower.endsWith(".asset") && /[\\/]gfx[\\/]/.test(lower))) &&
+      if (resource && (doc.languageId === "plaintext" || isScriptLang(doc.languageId))) {
+        await vscode.languages.setTextDocumentLanguage(doc, resource);
+      } else if (
+        (lower.endsWith(".txt") ||
+          lower.endsWith(".modifierpack") ||
+          (lower.endsWith(".asset") && /[\\/]gfx[\\/]/.test(lower))) &&
         (doc.languageId === "plaintext" || (isScriptLang(doc.languageId) && doc.languageId !== script))
       ) {
         await vscode.languages.setTextDocumentLanguage(doc, script);

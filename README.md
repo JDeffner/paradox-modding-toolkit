@@ -39,6 +39,8 @@ Open **Start Here** in the PX Toolkit sidebar to create a mod or find an existin
 
 Toolkit 0.6.0 adds CK3 1.21 Florin support for Silk & Silver, including trade goods, districts, roads and prosperity. Deep validation uses a Tiger-compatible executable selected in Toolkit Settings. For Florin diagnostics, use a validator that supports CK3 1.21. See the [0.6.0 release notes](docs/release/0.6.0.md).
 
+The 0.6.2 prerelease builds on 0.6.1 with CK3 3D preview, map and particle editors, font and media viewers, resource navigation, background indexing controls, localization declaration rename and reliability/bundle-size hardening. The new tools have had limited hands-on testing. Try them on a copy of a mod. [Prerelease notes](docs/release/0.6.2.md).
+
 Open **Toolkit Settings** from Project > Settings > All settings to search, filter and reset settings, with an explicit choice of save scope. CK3 character-history edits preserve source formatting and comments. DDS conversion can match a reference texture or write a custom mip chain. Workshop legacy listings keep a separate item for each saved game version; their first upload can use the current project files or a saved mod ZIP, and later uploads change listing information only.
 
 Shared mod rules live in `.px-toolkit/project.json`; personal game and workspace paths stay in the VS Code User profile. Older settings upgrade on trusted startup, preserving legacy files and reporting conflicts. The optional **Mod Compatibility** workflow uses exact game-version routes, reusable notes and recipes, human decisions, reviewed edits and recovery. CK3 faith/rite and portrait mask migrations are experimental and off by default. They do not establish target-game compatibility.
@@ -213,18 +215,6 @@ measured costs and the settings that shrink them.
 
 ## Contributing
 
-The standalone product website and handbook live in [`website/`](website/README.md). Its GitHub Pages build is independent of extension releases. [`website/DESIGN.md`](website/DESIGN.md) records the visual identity and its sources.
-
-Website sources:
-
-| Source | Use | License |
-|---|---|---|
-| [Source Sans 3](https://github.com/adobe-fonts/source-sans) | Website headings, interface and reading text | SIL Open Font License 1.1 |
-| [Archivo](https://github.com/Omnibus-Type/Archivo) | Website wordmark | SIL Open Font License 1.1 |
-| [IBM Plex](https://github.com/IBM/plex) | Website code typography | SIL Open Font License 1.1 |
-| [Marked](https://github.com/markedjs/marked) | Build-time Markdown rendering | MIT |
-| [Playwright](https://github.com/microsoft/playwright) | Website browser checks | Apache-2.0 |
-
 Concrete examples from real mods are the most useful thing you can send.
 [CONTRIBUTING.md](CONTRIBUTING.md) covers setup, the F5 dev loop, tests and
 the PR flow; [docs/webviews.md](docs/webviews.md) shows how the visual tools
@@ -241,6 +231,8 @@ are built and how to add one.
 - **[Discord](https://discord.gg/DfEJ2H9hj4)** for release notes, quick
   questions and modding help.
 
+The standalone product website and handbook live in [`website/`](website/README.md). Its GitHub Pages build is independent of extension releases. [`website/DESIGN.md`](website/DESIGN.md) records the visual identity and its sources.
+
 ## License
 
 GPL-3.0-or-later, see [LICENSE](LICENSE). Bundled third-party data keeps its own
@@ -256,3 +248,14 @@ PNG conversion bundles [pngjs](https://github.com/pngjs/pngjs) (MIT) to preserve
 | Source | Use | License |
 |---|---|---|
 | [VS Code language-server libraries](https://github.com/microsoft/vscode-languageserver-node) | LSP transport and bundled server | MIT |
+| [Three.js](https://github.com/mrdoob/three.js) | Bundled 3D preview renderer and orbit controls | MIT |
+| [IO PDX MESH](https://github.com/ross-g/io_pdx_mesh) | Binary mesh and animation format reference, checked against installed game files | GPL-3.0 |
+| [vgmstream FSB5 reader](https://github.com/vgmstream/vgmstream/blob/master/src/meta/fsb5.c) | Bank sample format reference and optional user-installed sample decoder; no binary bundled | [Upstream COPYING](https://github.com/vgmstream/vgmstream/blob/master/COPYING) |
+| [FFmpeg Bink demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/bink.c) | Bink container format reference; no decoder or executable bundled | LGPL-2.1-or-later |
+| [Microsoft OpenType specification](https://learn.microsoft.com/en-us/typography/opentype/spec/otff) and [name table](https://learn.microsoft.com/en-us/typography/opentype/spec/name) | Font table and name metadata reference | Documentation reference |
+| [W3C CSS Font Loading](https://www.w3.org/TR/css-font-loading-3/) | Browser font specimen loading | Documentation reference |
+| [Source Sans 3](https://github.com/adobe-fonts/source-sans) | Website headings, interface and reading text | SIL Open Font License 1.1 |
+| [Archivo](https://github.com/Omnibus-Type/Archivo) | Website wordmark | SIL Open Font License 1.1 |
+| [IBM Plex](https://github.com/IBM/plex) | Website code typography | SIL Open Font License 1.1 |
+| [Marked](https://github.com/markedjs/marked) | Build-time Markdown rendering | MIT |
+| [Playwright](https://github.com/microsoft/playwright) | Website browser checks | Apache-2.0 |

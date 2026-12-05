@@ -337,7 +337,7 @@ describe("maintained patch host", () => {
       version: 1,
       gameId: "ck3",
     });
-    expect(await fs.readFile(path.join(output, ".pxignore"), "utf8")).toContain(".git/");
+    expect(await fs.readFile(path.join(output, ".pxignore"), "utf8")).toContain("\n.git\n");
     const pointer = await fs.readFile(path.join(ui.launcher!, "Patch_host_fixture.mod"), "utf8");
     const target = parseDescriptor(pointer).find((field) => field.key === "path")?.value;
     expect(target).toBeDefined();

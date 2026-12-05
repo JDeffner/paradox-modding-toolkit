@@ -55,7 +55,7 @@ export async function connect(
         },
         reject(error) {
           clearTimeout(timer);
-          reject(error);
+          reject(new Error(`${method}: ${error.message}`, { cause: error }));
         },
       });
       socket.send(JSON.stringify({ id: next, method, params, sessionId }));
@@ -76,13 +76,25 @@ export async function connect(
     const { targetInfos } = (await send("Target.getTargets")) as {
       targetInfos: { targetId: string; type: string; url: string }[];
     };
-    for (const target of targetInfos.filter((t) => ["page", "iframe"].includes(t.type))) {
+    const candidates = targetInfos
+      .filter((t) => ["page", "iframe"].includes(t.type))
+      .sort((a, b) => Number(b.url.includes("workbench")) - Number(a.url.includes("workbench")));
+    for (const target of candidates) {
       let session = sessions.get(target.targetId);
       if (!session) {
-        const attached = await send("Target.attachToTarget", { targetId: target.targetId, flatten: true });
-        session = attached.sessionId as string;
-        sessions.set(target.targetId, session);
-        await send("Runtime.enable", {}, session);
+        try {
+          const attached = await send("Target.attachToTarget", { targetId: target.targetId, flatten: true });
+          session = attached.sessionId as string;
+          await send("Runtime.enable", {}, session);
+          sessions.set(target.targetId, session);
+        } catch (error) {
+          const current = (await send("Target.getTargets")) as {
+            targetInfos: { targetId: string }[];
+          };
+          // Closing an editor can destroy its iframe between enumeration and attachment.
+          if (current.targetInfos.some((t) => t.targetId === target.targetId)) throw error;
+          continue;
+        }
       }
       if (target.url.includes("workbench")) workbench = session;
       for (const context of contexts.get(session) ?? []) {
@@ -95,6 +107,7 @@ export async function connect(
           /* Contexts can be replaced while the webview starts. */
         }
       }
+      if (app && workbench) break;
     }
     if (!app) await pause(250);
   }

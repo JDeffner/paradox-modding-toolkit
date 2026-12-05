@@ -7,6 +7,8 @@ import { VIC3_SCAFFOLDS } from "./scaffolds";
 import WORKSHOP_TAGS from "../../../data/vic3/workshopTags.json";
 
 export const vic3Meta: GameMeta = {
+  fileTools: null,
+  meshPreview: false,
   id: "vic3",
   launchOptionsFile: null,
   compatch: null,

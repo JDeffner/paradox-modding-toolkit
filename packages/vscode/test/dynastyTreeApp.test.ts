@@ -217,9 +217,15 @@ describe("the Dynasty Tree app", () => {
     const died = doc.querySelectorAll<HTMLInputElement>("input.year")[1];
     died.value = "1050";
     died.dispatchEvent(new app.window.Event("input"));
-    const select = doc.querySelector<HTMLSelectElement>('select[aria-label="Name quotation marks"]')!;
-    select.value = "false";
-    select.dispatchEvent(new app.window.Event("change"));
+    const quotation = doc.querySelector<HTMLButtonElement>('button[aria-label="Name quotation marks"]')!;
+    quotation.click();
+    expect(doc.querySelector('[role="listbox"]')?.getAttribute("aria-label")).toBe("Name quotation marks");
+    const unquoted = [...doc.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (option) => option.textContent === "Unquoted"
+    )!;
+    unquoted.click();
+    expect(quotation.value).toBe("false");
+    expect(doc.querySelector('[role="listbox"]')).toBeNull();
     sideButton(app, "Save").click();
     expect(app.posted.find((m) => m.type === "saveCharacter")).toMatchObject({
       form: { deathReason: "death_mod_custom", death: "1050.1.1", quotes: { name: false } },

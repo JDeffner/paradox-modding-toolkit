@@ -15,7 +15,14 @@ import { fork, type ChildProcess } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
+import { URI } from "vscode-uri";
 import { encodeDds } from "../src/dds";
+import {
+  meshPreviewRequest,
+  meshUsagesRequest,
+  type MeshPreviewResult,
+  type MeshUsagesResult,
+} from "@px-lsp/protocol/meshPreview";
 import type {
   CodeAction,
   CompletionList,
@@ -210,6 +217,57 @@ entity = {
 }
 `;
 
+const smokeProperty = (name: string, type: "i" | "f" | "s", values: number[] | string) => {
+  const header = Buffer.from([33, name.length, ...Buffer.from(name), type.charCodeAt(0)]);
+  if (typeof values === "string") {
+    const data = Buffer.from(values + "\0");
+    const counts = Buffer.alloc(8);
+    counts.writeInt32LE(1);
+    counts.writeInt32LE(data.length, 4);
+    return Buffer.concat([header, counts, data]);
+  }
+  const data = Buffer.alloc(4 + values.length * 4);
+  data.writeInt32LE(values.length);
+  values.forEach((value, i) =>
+    type === "f" ? data.writeFloatLE(value, 4 + i * 4) : data.writeInt32LE(value, 4 + i * 4)
+  );
+  return Buffer.concat([header, data]);
+};
+const SMOKE_MESH = (() => {
+  return Buffer.concat([
+    Buffer.from("@@b@"),
+    smokeProperty("pdxasset", "i", [1, 0]),
+    Buffer.from("[object\0[[triangle\0[[[mesh\0"),
+    smokeProperty("p", "f", [0, 0, 0, 1, 0, 0, 0, 1, 0]),
+    smokeProperty("tri", "i", [0, 2, 1]),
+  ]);
+})();
+const SMOKE_SKINNED_MESH = Buffer.concat([
+  SMOKE_MESH,
+  Buffer.from("[[[[skin\0"),
+  smokeProperty("bones", "i", [1]),
+  smokeProperty("ix", "i", [0, 0, 0]),
+  smokeProperty("w", "f", [1, 1, 1]),
+  Buffer.from("[[[skeleton\0[[[[root\0"),
+  smokeProperty("ix", "i", [0]),
+  smokeProperty("tx", "f", [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]),
+]);
+const SMOKE_ANIMATION = Buffer.concat([
+  Buffer.from("@@b@"),
+  smokeProperty("pdxasset", "i", [1, 0]),
+  Buffer.from("[info\0"),
+  smokeProperty("fps", "f", [30]),
+  smokeProperty("sa", "i", [2]),
+  smokeProperty("j", "i", [1]),
+  Buffer.from("[[root\0"),
+  smokeProperty("sa", "s", "t"),
+  smokeProperty("t", "f", [0, 0, 0]),
+  smokeProperty("q", "f", [0, 0, 0, 1]),
+  smokeProperty("s", "f", [1]),
+  Buffer.from("[samples\0"),
+  smokeProperty("t", "f", [0, 0, 0, 1, 0, 0]),
+]);
+
 // The one door .gui has into script, plus the loc keys a panel names: the
 // subject of paradox/guiDependencies and of `dependencies` with `guiUses`.
 const SGUI_TXT = `smoke_open_gui = {
@@ -326,6 +384,8 @@ describe.skipIf(!hasServer)("LSP smoke over node IPC (the client's transport)", 
   let guiPanelFile: string;
   let initResult: { serverInfo?: { name: string; version: string } };
   const statuses: StatusPayload[] = [];
+  const logMessages: string[] = [];
+  const diagnosticsByUri = new Map<string, Array<{ code?: string | number }>>();
 
   async function waitForIndexBuild(start: number): Promise<void> {
     // The notification write does not wait for applySettings. A request on the
@@ -351,7 +411,19 @@ describe.skipIf(!hasServer)("LSP smoke over node IPC (the client's transport)", 
     };
     const fx = (rel: string, content: string) => fxIn(modDir, rel, content);
     assetFile = fx("gfx/models/smoke.asset", ASSET_TXT);
-    fx("gfx/models/smoke.mesh", "binary placeholder, never parsed");
+    const smokeMesh = fx("gfx/models/smoke.mesh", "");
+    fs.writeFileSync(smokeMesh, SMOKE_MESH);
+    fx(
+      "gfx/models/animated.asset",
+      'pdxmesh = { name = "smoke_animated_mesh" file = "animated.mesh" animation = { id = "walk" type = "animated.anim" } import = { type = skeletal_animation_set name = "smoke_shared_set" } }\nskeletal_animation_set = { name = "smoke_shared_set" animation = { id = "imported" type = "imported.anim" } }'
+    );
+    fs.writeFileSync(fx("gfx/models/animated.mesh", ""), SMOKE_SKINNED_MESH);
+    fs.writeFileSync(fx("gfx/models/animated.anim", ""), SMOKE_ANIMATION);
+    fs.writeFileSync(fx("gfx/models/imported.anim", ""), SMOKE_ANIMATION);
+    fx(
+      "gfx/particles/smoke.particle2",
+      'max_particles = 10 graph = { nodes = { pdxns:gfx:Texture = { id = 1 node = { texture_file = "absent.dds" } inputs = {} } } }'
+    );
     fxIn(parentDir, "common/scripted_effects/parent_effects.txt", PARENT_EFFECTS_TXT);
     fxIn(parentDir, "events/parent_events.txt", PARENT_EVENTS_TXT);
     fxIn(depDir, "data_binding/px_smoke_macros.txt", DEP_MACRO_TXT);
@@ -374,6 +446,15 @@ describe.skipIf(!hasServer)("LSP smoke over node IPC (the client's transport)", 
     conn.onNotification(statusNotification, (p: StatusPayload) => {
       statuses.push(p);
     });
+    conn.onNotification("window/logMessage", (p: { message: string }) => {
+      logMessages.push(p.message);
+    });
+    conn.onNotification(
+      "textDocument/publishDiagnostics",
+      (p: { uri: string; diagnostics: Array<{ code?: string | number }> }) => {
+        diagnosticsByUri.set(p.uri, p.diagnostics);
+      }
+    );
     conn.onNotification(() => undefined); // swallow diagnostics etc.
     conn.onRequest("window/workDoneProgress/create", () => null);
     conn.listen();
@@ -504,6 +585,61 @@ describe.skipIf(!hasServer)("LSP smoke over node IPC (the client's transport)", 
       }
     }
   );
+
+  it("resolves modifierpack fields to group members over IPC and preserves unsaved candidate text", async () => {
+    const folder = path.join(modDir, "gfx/portraits/portrait_modifiers");
+    fs.mkdirSync(folder, { recursive: true });
+    const candidate = path.join(folder, "px_resource_modifiers.txt");
+    const candidateUri = toUri(candidate);
+    fs.writeFileSync(
+      candidate,
+      "animations = { fat_additive = {} }\nanimations_props = { artifact_axe_equipped_prop = {} }"
+    );
+    const packUri = toUri(path.join(modDir, "gfx/portraits/portrait_animations/px_resource.modifierpack"));
+    const text =
+      "pack = { portrait_modifier = {\n trigger = { smoke_can_pay_trigger = yes }\n animations = fat_additive\n animations_props = artifact_axe_equipped_prop\n} }";
+    try {
+      await conn.sendNotification("textDocument/didOpen", {
+        textDocument: { uri: packUri, languageId: "paradox-ck3", version: 1, text },
+      });
+      const definition = (line: number, character: number) =>
+        conn.sendRequest<Location[]>("textDocument/definition", {
+          textDocument: { uri: packUri },
+          position: { line, character },
+        });
+      for (const [line, character, targetLine] of [
+        [2, 18, 0],
+        [3, 25, 1],
+      ]) {
+        const target = await definition(line, character);
+        expect(target).toHaveLength(1);
+        expect(URI.parse(target[0].uri).fsPath.toLowerCase()).toBe(candidate.toLowerCase());
+        expect(target[0].range).toEqual({
+          start: { line: targetLine, character: 0 },
+          end: { line: targetLine, character: 0 },
+        });
+      }
+      expect((await definition(1, 20)).map((target) => URI.parse(target.uri).fsPath.toLowerCase())).toContain(
+        URI.parse(eventsUri).fsPath.toLowerCase()
+      );
+      await conn.sendNotification("textDocument/didOpen", {
+        textDocument: {
+          uri: candidateUri,
+          languageId: "paradox-ck3",
+          version: 1,
+          text: "animations = {\n\n fat_additive = {}\n}",
+        },
+      });
+      expect((await definition(2, 18))[0].range.start.line).toBe(2);
+      expect(await definition(3, 25)).toEqual([]);
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri: candidateUri } });
+      expect((await definition(2, 18))[0].range.start.line).toBe(0);
+    } finally {
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri: packUri } });
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri: candidateUri } });
+      fs.unlinkSync(candidate);
+    }
+  });
 
   it.each([
     ["faith", "faith = faith:", "faith_details = { religion = smoke_religion }"],
@@ -778,6 +914,104 @@ describe.skipIf(!hasServer)("LSP smoke over node IPC (the client's transport)", 
     }
   });
 
+  it("previews meshes and asset selections over the wire, including dirty sources and failures", async () => {
+    const uri = toUri(assetFile);
+    const choices = (await conn.sendRequest(meshPreviewRequest, { uri })) as MeshPreviewResult;
+    expect(choices.choices?.map((c) => c.name)).toEqual(["smoke_asset_mesh_a", "smoke_asset_entity"]);
+    const raw = (await conn.sendRequest(meshPreviewRequest, {
+      uri: toUri(path.join(modDir, "gfx/models/smoke.mesh")),
+    })) as MeshPreviewResult;
+    expect(raw.scene?.parts[0].indices).toEqual([0, 2, 1]);
+    const entity = (await conn.sendRequest(meshPreviewRequest, {
+      uri,
+      name: "smoke_asset_entity",
+    })) as MeshPreviewResult;
+    expect(entity.scene?.source?.name).toBe("smoke_asset_entity");
+    const usages = (await conn.sendRequest(meshUsagesRequest, {
+      uri: toUri(path.join(modDir, "gfx/models/smoke.mesh")),
+    })) as MeshUsagesResult;
+    expect(usages.sources.map((s) => s.name)).toContain("smoke_asset_mesh_a");
+    await conn.sendNotification("textDocument/didOpen", {
+      textDocument: {
+        uri,
+        languageId: "paradox",
+        version: 1,
+        text: 'pdxmesh = { name = "dirty_mesh" file = "smoke.mesh" scale = 4 }',
+      },
+    });
+    try {
+      const dirty = (await conn.sendRequest(meshPreviewRequest, { uri })) as MeshPreviewResult;
+      expect(dirty.scene?.name).toBe("dirty_mesh");
+      expect(dirty.scene?.scale).toBe(4);
+      await conn.sendNotification("textDocument/didChange", {
+        textDocument: { uri, version: 2 },
+        contentChanges: [{ text: 'pdxmesh = { name = "dirty_mesh" file = "missing.mesh" }' }],
+      });
+      const missing = (await conn.sendRequest(meshPreviewRequest, { uri })) as MeshPreviewResult;
+      expect(missing.error).toContain("Missing resource");
+    } finally {
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri } });
+    }
+    const invalid = (await conn.sendRequest(meshPreviewRequest, {
+      uri: "https://example.com/model.mesh",
+    })) as MeshPreviewResult;
+    expect(invalid.error).toContain("file URI");
+  });
+
+  it("loads selected animation and skin over the wire and resolves direct animation owners", async () => {
+    const uri = toUri(path.join(modDir, "gfx/models/animated.asset"));
+    const metadata = (await conn.sendRequest(meshPreviewRequest, { uri })) as MeshPreviewResult;
+    expect(metadata.scene?.animations?.map((clip) => clip.id)).toContain("walk");
+    expect(metadata.scene?.animations?.map((clip) => clip.id)).toContain("imported");
+    expect(metadata.scene?.animation).toBeUndefined();
+    const selected = (await conn.sendRequest(meshPreviewRequest, {
+      uri,
+      animation: "walk",
+    })) as MeshPreviewResult;
+    expect(selected.error).toBeUndefined();
+    expect(selected.scene?.animation).toMatchObject({ id: "walk", fps: 30, frameCount: 2 });
+    expect(selected.scene?.parts[0].skin?.boneIndices).toEqual([0, 0, 0]);
+    const imported = (await conn.sendRequest(meshPreviewRequest, {
+      uri,
+      animation: "imported",
+    })) as MeshPreviewResult;
+    expect(imported.scene?.animation?.id).toBe("imported");
+    const direct = (await conn.sendRequest(meshPreviewRequest, {
+      uri: toUri(path.join(modDir, "gfx/models/animated.anim")),
+    })) as MeshPreviewResult;
+    expect(direct.scene?.animation?.id).toBe("walk");
+    const unknown = (await conn.sendRequest(meshPreviewRequest, {
+      uri,
+      animation: "absent",
+    })) as MeshPreviewResult;
+    expect(unknown.scene?.animation).toBeUndefined();
+    expect(unknown.scene?.warnings.some((w) => w.message.includes("No animation named"))).toBe(true);
+  });
+
+  it("returns standalone particle graphs and reports dirty malformed sources over the wire", async () => {
+    const uri = toUri(path.join(modDir, "gfx/particles/smoke.particle2"));
+    const result = (await conn.sendRequest(meshPreviewRequest, { uri })) as MeshPreviewResult;
+    expect(result.error).toBeUndefined();
+    expect(result.scene?.parts).toEqual([]);
+    expect(result.scene?.particles?.maxParticles).toBe(10);
+    expect(result.scene?.particles?.textures[0].error).toContain("Missing resource");
+    expect(result.scene?.dependencies).toContain(
+      URI.file(path.join(modDir, "gfx/particles/absent.dds")).toString()
+    );
+    await conn.sendNotification("textDocument/didOpen", {
+      textDocument: { uri, languageId: "paradox", version: 1, text: "max_particles = 10 graph = {" },
+    });
+    try {
+      const malformed = (await conn.sendRequest(meshPreviewRequest, { uri })) as MeshPreviewResult;
+      expect(malformed.error).toContain("Malformed particle source");
+      expect(malformed.dependencies).toContain(
+        URI.file(path.join(modDir, "gfx/particles/smoke.particle2")).toString()
+      );
+    } finally {
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri } });
+    }
+  });
+
   it("indexes assets, navigates names and files, and handles standard watcher create/edit/delete", async () => {
     const uri = toUri(assetFile);
     await conn.sendNotification("textDocument/didOpen", {
@@ -866,14 +1100,36 @@ describe.skipIf(!hasServer)("LSP smoke over node IPC (the client's transport)", 
         context: { includeDeclaration: false },
       });
     try {
+      await conn.sendNotification("textDocument/didOpen", {
+        textDocument: { uri: toUri(assetFile), languageId: "paradox", version: 1, text: ASSET_TXT },
+      });
       // Enabled builds the vanilla cache and populates lazy reference results.
       await configure(true);
       expect(await symbols("toggle_asset_")).toHaveLength(3);
       expect(await references()).toHaveLength(4);
       await configure(false);
       expect(await symbols("toggle_asset_")).toHaveLength(0);
+      // Disabling background indexing keeps the current open buffer available.
+      expect(await symbols("smoke_asset_mesh_a")).toHaveLength(1);
+      expect(await references()).toHaveLength(1);
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri: toUri(assetFile) } });
       expect(await symbols("smoke_asset_mesh_a")).toHaveLength(0);
-      expect(await references()).toHaveLength(0);
+      await conn.sendNotification("textDocument/didOpen", {
+        textDocument: {
+          uri: toUri(assetFile),
+          languageId: "paradox",
+          version: 1,
+          text: ASSET_TXT.replaceAll("smoke_asset_mesh_a", "smoke_asset_mesh_buffer"),
+        },
+      });
+      expect(await symbols("smoke_asset_mesh_buffer")).toHaveLength(1);
+      expect(await symbols("smoke_asset_mesh_a")).toHaveLength(0);
+      expect(await references()).toHaveLength(1);
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri: toUri(assetFile) } });
+      expect(await symbols("smoke_asset_mesh_buffer")).toHaveLength(0);
+      await conn.sendNotification("textDocument/didOpen", {
+        textDocument: { uri: toUri(assetFile), languageId: "paradox", version: 1, text: ASSET_TXT },
+      });
       fs.writeFileSync(files[0], 'entity = { name = "toggle_asset_edited" pdxmesh = "smoke_asset_mesh_a" }');
       await conn.sendNotification("workspace/didChangeWatchedFiles", {
         changes: [{ uri: toUri(files[0]), type: 2 }],
@@ -887,9 +1143,10 @@ describe.skipIf(!hasServer)("LSP smoke over node IPC (the client's transport)", 
       // Now reuse the disabled cache too; enabled definitions must not leak.
       await configure(false);
       expect(await symbols("toggle_asset_")).toHaveLength(0);
-      expect(await references()).toHaveLength(0);
+      expect(await references()).toHaveLength(1);
       expect(await symbols("my_smoke_effect")).toHaveLength(1);
     } finally {
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri: toUri(assetFile) } });
       for (const file of files) fs.unlinkSync(file);
       await configure(undefined, null);
     }
@@ -2081,6 +2338,470 @@ describe.skipIf(!hasServer)("LSP smoke over node IPC (the client's transport)", 
     expect(applied).toContain("position = { 55 -5 }");
     expect(applied).toContain("size = { 40 40 }");
   });
+  it("keeps excluded and unsaved-only define/format sources fresh through open, edit and close", async () => {
+    const files: string[] = [];
+    const opened = new Set<string>();
+    const write = (root: string, relative: string, text: string) => {
+      const file = path.join(root, relative);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, text);
+      files.push(file);
+      return file;
+    };
+    const define = (value: number) => `NPolicy = { VALUE = ${value} }`;
+    const formats = (color: string, override = false, transient = false) =>
+      `textformatting = { format = { name = PolicyTag format = "color:{${color}}" override = ${override ? "yes" : "no"} } ${transient ? 'format = { name = PolicyTransient format = "italic" }' : ""} }`;
+    write(depDir, "common/defines/00_policy_base.txt", define(10));
+    write(depDir, "gui/00_policy_base.gui", formats("0,1,0"));
+    const excludedDefine = write(modDir, "common/defines/aa_policy_excluded.txt", define(20));
+    const excludedFormat = write(modDir, "gui/aa_policy_excluded.gui", formats("1,0,0", true, true));
+    const newDefine = path.join(modDir, "common/defines/zz_policy_unsaved.txt");
+    const newFormat = path.join(modDir, "gui/zz_policy_unsaved.gui");
+    const defineProbe = path.join(modDir, "events/policy_engine_probe.txt");
+    const locProbe = path.join(modDir, "localization/english/policy_engine_probe_l_english.yml");
+    const defineText = "add = define:NPolicy|VALUE";
+    const locText = 'l_english:\n policy_engine_probe:0 "#PolicyTag #PolicyTransient"';
+    const open = async (file: string, languageId: string, text: string) => {
+      const uri = toUri(file);
+      opened.add(uri);
+      await conn.sendNotification("textDocument/didOpen", {
+        textDocument: { uri, languageId, version: 1, text },
+      });
+    };
+    const close = async (file: string) => {
+      const uri = toUri(file);
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri } });
+      opened.delete(uri);
+    };
+    const change = (file: string, version: number, text: string) =>
+      conn.sendNotification("textDocument/didChange", {
+        textDocument: { uri: toUri(file), version },
+        contentChanges: [{ text }],
+      });
+    const definitionValue = async () => {
+      const result = await conn.sendRequest("textDocument/hover", {
+        textDocument: { uri: toUri(defineProbe) },
+        position: { line: 0, character: defineText.indexOf("VALUE") + 2 },
+      });
+      return JSON.stringify(result);
+    };
+    const tagColor = async () =>
+      JSON.stringify(
+        await conn.sendRequest("textDocument/hover", {
+          textDocument: { uri: toUri(locProbe) },
+          position: { line: 1, character: locText.split("\n")[1].indexOf("#PolicyTag") + 2 },
+        })
+      );
+    const tags = async () => {
+      const result = await conn.sendRequest<CompletionList>("textDocument/completion", {
+        textDocument: { uri: toUri(locProbe) },
+        position: {
+          line: 1,
+          character: locText.split("\n")[1].indexOf("#PolicyTransient") + "#Policy".length,
+        },
+      });
+      return result.items.map((item) => item.label);
+    };
+    const configure = async (indexExclude: string[]) => {
+      const start = statuses.length;
+      await conn.sendNotification(configChangedNotification, {
+        gameId: "ck3",
+        gamePath: null,
+        logsPath: null,
+        modPath: modDir,
+        parentPaths: [parentDir, depDir],
+        workspaceMods: [parentDir],
+        locLanguage: "english",
+        scopeInlayHints: false,
+        diagnosticsIgnore: [],
+        diagnosticsIgnorePatterns: [],
+        diagnosticsVanilla: false,
+        indexExclude,
+      });
+      await waitForIndexBuild(start);
+    };
+    try {
+      await configure(["**/aa_policy_excluded.*"]);
+      await open(defineProbe, "paradox", defineText);
+      await open(locProbe, "paradox-loc", locText);
+      expect(await definitionValue()).toContain("= 10");
+      expect(await tagColor()).toContain("rgb(0, 255, 0)");
+      expect(await tags()).not.toContain("PolicyTransient");
+      await open(excludedDefine, "paradox", define(21));
+      await open(excludedFormat, "paradox-gui", formats("1,0,0", true, true));
+      expect(await definitionValue()).toContain("= 21");
+      const constants = await conn.sendRequest<CompletionList>("textDocument/completion", {
+        textDocument: { uri: toUri(defineProbe) },
+        position: { line: 0, character: defineText.indexOf("VALUE") },
+      });
+      expect(constants.items.map((item) => item.label)).toContain("VALUE");
+      expect(await tagColor()).toContain("rgb(255, 0, 0)");
+      expect(await tags()).toContain("PolicyTransient");
+      await change(excludedDefine, 2, define(22));
+      await change(excludedFormat, 2, formats("0,0,1", true, true));
+      expect(await definitionValue()).toContain("= 22");
+      expect(await tagColor()).toContain("rgb(0, 0, 255)");
+      await open(newDefine, "paradox", define(30));
+      await open(newFormat, "paradox-gui", formats("1,1,1", true));
+      expect(await definitionValue()).toContain("= 30");
+      expect(await tagColor()).toContain("rgb(255, 255, 255)");
+      await change(newDefine, 2, define(31));
+      await change(newFormat, 2, formats("0,0,0", true));
+      expect(await definitionValue()).toContain("= 31");
+      expect(await tagColor()).toContain("rgb(0, 0, 0)");
+      await close(newDefine);
+      await close(newFormat);
+      expect(await definitionValue()).toContain("= 22");
+      expect(await tagColor()).toContain("rgb(0, 0, 255)");
+      await change(excludedFormat, 3, 'window = { name = "policy_plain" }');
+      expect(await tags()).not.toContain("PolicyTransient");
+      expect(await tagColor()).toContain("rgb(0, 255, 0)");
+      await close(excludedDefine);
+      await close(excludedFormat);
+      expect(await definitionValue()).toContain("= 10");
+      const includedDefine = write(modDir, "common/defines/bb_policy_disk.txt", define(40));
+      const includedFormat = write(modDir, "gui/bb_policy_disk.gui", formats("1,0,0", true));
+      await open(includedDefine, "paradox", define(41));
+      await open(includedFormat, "paradox-gui", formats("0,0,1", true));
+      expect(await definitionValue()).toContain("= 41");
+      expect(await tagColor()).toContain("rgb(0, 0, 255)");
+      await close(includedDefine);
+      await close(includedFormat);
+      expect(await definitionValue()).toContain("= 40");
+      expect(await tagColor()).toContain("rgb(255, 0, 0)");
+      const normalGui = path.join(modDir, "gui/policy_plain.gui");
+      const harvests = logMessages.filter((message) => message.includes("harvested defines:")).length;
+      await open(normalGui, "paradox-gui", 'window = { name = "policy_plain" }');
+      await conn.sendRequest("workspace/symbol", { query: "policy_plain" });
+      expect(logMessages.filter((message) => message.includes("harvested defines:")).length).toBe(harvests);
+      await close(normalGui);
+    } finally {
+      for (const uri of opened)
+        await conn.sendNotification("textDocument/didClose", { textDocument: { uri } });
+      for (const file of files) fs.rmSync(file, { force: true });
+      await configure([]);
+    }
+  });
+
+  it("serves excluded resource files on demand through bundled LSP features", async () => {
+    const file = path.join(modDir, "gfx/particles/policy_wire.particle2");
+    const uri = toUri(file);
+    const target = path.join(modDir, "gfx/policy_wire.dds");
+    const text = 'node = {\n max_particles = 5\n texture_file = "gfx/policy_wire.dds"\n}\n';
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, "disk_only = {}\n");
+    fs.writeFileSync(target, "");
+    const configure = async (indexExclude: string[]) => {
+      const start = statuses.length;
+      await conn.sendNotification(configChangedNotification, {
+        gameId: "ck3",
+        gamePath: null,
+        logsPath: null,
+        modPath: modDir,
+        parentPaths: [parentDir, depDir],
+        workspaceMods: [parentDir],
+        locLanguage: "english",
+        scopeInlayHints: false,
+        diagnosticsIgnore: [],
+        diagnosticsIgnorePatterns: [],
+        diagnosticsVanilla: false,
+        indexExclude,
+      });
+      await waitForIndexBuild(start);
+    };
+    try {
+      await configure(["gfx/particles/policy_wire.particle2"]);
+      await conn.sendNotification("textDocument/didOpen", {
+        textDocument: { uri, languageId: "paradox-resource", version: 1, text },
+      });
+      const completion = await conn.sendRequest<CompletionList>("textDocument/completion", {
+        textDocument: { uri },
+        position: { line: 1, character: 3 },
+      });
+      expect(completion.items.map((item) => item.label)).toContain("max_particles");
+      expect(completion.items.map((item) => item.label)).not.toContain("add_gold");
+      const position = { line: 2, character: 23 };
+      const definition = await conn.sendRequest<Location[]>("textDocument/definition", {
+        textDocument: { uri },
+        position,
+      });
+      expect(definition.map((location) => location.uri)).toEqual([URI.file(target).toString()]);
+      const links = await conn.sendRequest<Array<{ target: string }>>("textDocument/documentLink", {
+        textDocument: { uri },
+      });
+      expect(links.map((link) => link.target)).toEqual([URI.file(target).toString()]);
+      const symbols = await conn.sendRequest<Array<{ name: string }>>("textDocument/documentSymbol", {
+        textDocument: { uri },
+      });
+      expect(symbols.map((symbol) => symbol.name)).toEqual(["node"]);
+      expect(await conn.sendRequest("textDocument/foldingRange", { textDocument: { uri } })).not.toEqual([]);
+      expect(await conn.sendRequest("workspace/symbol", { query: "disk_only" })).toEqual([]);
+      expect(await conn.sendRequest("workspace/symbol", { query: "policy_wire" })).toEqual([]);
+      await conn.sendNotification("textDocument/didChange", {
+        textDocument: { uri, version: 2 },
+        contentChanges: [{ text: 'texture_file = "gfx/policy_wi"' }],
+      });
+      const paths = await conn.sendRequest<CompletionList>("textDocument/completion", {
+        textDocument: { uri },
+        position: { line: 0, character: 28 },
+      });
+      expect(paths.items.find((item) => item.label === "policy_wire.dds")?.textEdit).toMatchObject({
+        newText: "policy_wire.dds",
+      });
+    } finally {
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri } });
+      fs.rmSync(file, { force: true });
+      fs.rmSync(target, { force: true });
+      await configure([]);
+    }
+  });
+
+  it("opens mixed shaders with links, outlines and folds without Jomini diagnostics or formatting", async () => {
+    const file = path.join(modDir, "gfx/FX/policy_wire.shader");
+    const include = path.join(modDir, "gfx/FX/policy_wire.fxh");
+    const uri = toUri(file);
+    fs.mkdirSync(path.dirname(include), { recursive: true });
+    fs.writeFileSync(include, "float4 helper() { return 0; }\n");
+    const text =
+      'Includes = { "policy_wire.fxh" }\nPixelShader = {\n Code [[\n float4 Main(float2 uv) {\n // } Fake {\n return float4(uv, 0, 1);\n }\n ]]\n}\nEffect Standard {\n PixelShader = "Main"\n}\n/* Effect Fake { } */';
+    try {
+      await conn.sendNotification("textDocument/didOpen", {
+        textDocument: { uri, languageId: "paradox-shader", version: 1, text },
+      });
+      const symbols = await conn.sendRequest<Array<{ name: string }>>("textDocument/documentSymbol", {
+        textDocument: { uri },
+      });
+      expect(symbols.map((symbol) => symbol.name)).toEqual(["Includes", "PixelShader", "Main", "Standard"]);
+      expect(diagnosticsByUri.get(uri) ?? []).toEqual([]);
+      const folds = await conn.sendRequest<unknown[]>("textDocument/foldingRange", { textDocument: { uri } });
+      expect(folds.length).toBeGreaterThan(1);
+      expect(
+        await conn.sendRequest("textDocument/formatting", {
+          textDocument: { uri },
+          options: { tabSize: 2, insertSpaces: true },
+        })
+      ).toEqual([]);
+      const links = await conn.sendRequest<Array<{ target: string }>>("textDocument/documentLink", {
+        textDocument: { uri },
+      });
+      expect(links.map((link) => link.target)).toEqual([URI.file(include).toString()]);
+      const definition = await conn.sendRequest<Location[]>("textDocument/definition", {
+        textDocument: { uri },
+        position: { line: 0, character: 20 },
+      });
+      expect(definition.map((location) => location.uri)).toEqual([URI.file(include).toString()]);
+    } finally {
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri } });
+      fs.rmSync(include, { force: true });
+    }
+  });
+
+  it("returns honest empty resource and shader features for an unsupported GameProfile", async () => {
+    const shader = toUri(path.join(modDir, "gfx/FX/policy_unsupported.shader"));
+    const resource = toUri(path.join(modDir, "gfx/particles/policy_unsupported.particle2"));
+    const configure = async (gameId: string) => {
+      const start = statuses.length;
+      await conn.sendNotification(configChangedNotification, {
+        gameId,
+        gamePath: null,
+        logsPath: null,
+        modPath: modDir,
+        parentPaths: [parentDir, depDir],
+        workspaceMods: [parentDir],
+        locLanguage: "english",
+        scopeInlayHints: false,
+        diagnosticsIgnore: [],
+        diagnosticsIgnorePatterns: [],
+        diagnosticsVanilla: false,
+      });
+      await waitForIndexBuild(start);
+    };
+    try {
+      await configure("vic3");
+      for (const [uri, languageId, text] of [
+        [shader, "paradox-shader", 'Effect Standard {\n file = "gfx/policy_wire.dds"\n}'],
+        [resource, "paradox-resource", "node = {\n max_particles = 5\n}\n"],
+      ]) {
+        await conn.sendNotification("textDocument/didOpen", {
+          textDocument: { uri, languageId, version: 1, text },
+        });
+        const completion = await conn.sendRequest<CompletionList>("textDocument/completion", {
+          textDocument: { uri },
+          position: { line: 1, character: 3 },
+        });
+        expect(completion.items).toEqual([]);
+        for (const method of [
+          "textDocument/documentSymbol",
+          "textDocument/foldingRange",
+          "textDocument/documentLink",
+        ]) {
+          expect(await conn.sendRequest(method, { textDocument: { uri } })).toEqual([]);
+        }
+        expect(
+          await conn.sendRequest("textDocument/definition", {
+            textDocument: { uri },
+            position: { line: 0, character: 2 },
+          })
+        ).toEqual([]);
+        expect(
+          await conn.sendRequest("textDocument/formatting", {
+            textDocument: { uri },
+            options: { tabSize: 2, insertSpaces: true },
+          })
+        ).toEqual([]);
+      }
+    } finally {
+      for (const uri of [shader, resource])
+        await conn.sendNotification("textDocument/didClose", { textDocument: { uri } });
+      await configure("ck3");
+    }
+  });
+
+  it("keeps excluded open buffers transient, reports coverage and refreshes configuration", async () => {
+    const file = path.join(modDir, "common/scripted_effects/policy_excluded.txt");
+    const uri = toUri(file);
+    fs.writeFileSync(file, "policy_disk_effect = {}\n");
+    const baseSettings = {
+      gamePath: null,
+      logsPath: null,
+      modPath: modDir,
+      parentPaths: [parentDir, depDir],
+      workspaceMods: [parentDir],
+      locLanguage: "english",
+      scopeInlayHints: false,
+      diagnosticsIgnore: [],
+      diagnosticsIgnorePatterns: [],
+      diagnosticsVanilla: false,
+    };
+    const symbols = (query: string) =>
+      conn.sendRequest<Array<{ name: string }>>("workspace/symbol", { query });
+    const configure = async (extra: object) => {
+      const start = statuses.length;
+      await conn.sendNotification(configChangedNotification, { ...baseSettings, ...extra });
+      await waitForIndexBuild(start);
+    };
+    let restored = false;
+    try {
+      await configure({ indexExclude: ["**/policy_excluded.txt"] });
+      expect(statuses.at(-1)?.indexCoverage).toBe("limited");
+      expect(statuses.at(-1)?.indexCoverageMessage).toContain("References and workspace symbols");
+      expect(logMessages.some((message) => message.includes("Limited workspace index"))).toBe(true);
+      expect(await symbols("policy_disk_effect")).toEqual([]);
+      await conn.sendNotification(modFileChangedNotification, { fsPath: file });
+      expect(await symbols("policy_disk_effect")).toEqual([]);
+      await conn.sendNotification("textDocument/didOpen", {
+        textDocument: {
+          uri,
+          languageId: "paradox",
+          version: 1,
+          text: "policy_buffer_effect = {\n policy_buffer_effect = yes\n}\nbroken = {",
+        },
+      });
+      expect(
+        (await symbols("policy_buffer_effect")).some((symbol) => symbol.name === "policy_buffer_effect")
+      ).toBe(true);
+      expect(await symbols("policy_disk_effect")).toEqual([]);
+      await expect.poll(() => diagnosticsByUri.get(uri)?.length ?? 0).toBeGreaterThan(0);
+      await expect(
+        conn.sendRequest("textDocument/rename", {
+          textDocument: { uri },
+          position: { line: 0, character: 4 },
+          newName: "new_effect",
+        })
+      ).rejects.toThrow("complete index");
+      const refs = await conn.sendRequest<Location[]>("textDocument/references", {
+        textDocument: { uri },
+        position: { line: 0, character: 4 },
+        context: { includeDeclaration: false },
+      });
+      expect(refs.some((ref) => ref.range.start.line === 1)).toBe(true);
+      await conn.sendNotification("textDocument/didChange", {
+        textDocument: { uri, version: 2 },
+        contentChanges: [{ text: "policy_changed_effect = {}\n" }],
+      });
+      expect(
+        (await symbols("policy_changed_effect")).some((symbol) => symbol.name === "policy_changed_effect")
+      ).toBe(true);
+      expect(await symbols("policy_buffer_effect")).toEqual([]);
+      await configure({ indexGroups: { script: false } });
+      expect(
+        (await symbols("policy_changed_effect")).some((symbol) => symbol.name === "policy_changed_effect")
+      ).toBe(true);
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri } });
+      expect(await symbols("policy_changed_effect")).toEqual([]);
+      expect(await symbols("policy_disk_effect")).toEqual([]);
+      await configure({});
+      restored = true;
+      expect(statuses.at(-1)?.indexCoverage).toBe("full");
+      expect(
+        (await symbols("policy_disk_effect")).some((symbol) => symbol.name === "policy_disk_effect")
+      ).toBe(true);
+    } finally {
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri } });
+      fs.rmSync(file, { force: true });
+      await conn.sendNotification(modFileChangedNotification, { fsPath: file });
+      if (!restored) await configure({});
+      await conn.sendRequest(indexStatsRequest);
+    }
+  });
+
+  it("preserves read-only vanilla ownership and unsaved references for excluded open files", async () => {
+    const vanillaDir = fs.mkdtempSync(path.join(process.cwd(), ".local/testing/index-vanilla-"));
+    const file = path.join(vanillaDir, "common/scripted_effects/policy_vanilla.txt");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, "policy_vanilla_disk = { my_smoke_effect = yes }\n");
+    const uri = toUri(file);
+    const restore = {
+      gamePath: null,
+      logsPath: null,
+      modPath: modDir,
+      parentPaths: [parentDir, depDir],
+      workspaceMods: [parentDir],
+      locLanguage: "english",
+      scopeInlayHints: false,
+      diagnosticsIgnore: [],
+      diagnosticsIgnorePatterns: [],
+      diagnosticsVanilla: false,
+    };
+    const configure = async (settings: object) => {
+      const start = statuses.length;
+      await conn.sendNotification(configChangedNotification, settings);
+      await waitForIndexBuild(start);
+    };
+    try {
+      await configure({ ...restore, gamePath: vanillaDir, indexExclude: ["**/policy_vanilla.txt"] });
+      await conn.sendNotification("textDocument/didOpen", {
+        textDocument: {
+          uri,
+          languageId: "paradox",
+          version: 1,
+          text: "policy_vanilla_buffer = {\n policy_vanilla_buffer = yes\n}",
+        },
+      });
+      const hover = await conn.sendRequest<Hover>("textDocument/hover", {
+        textDocument: { uri },
+        position: { line: 0, character: 4 },
+      });
+      expect(JSON.stringify(hover)).toContain("vanilla");
+      const refs = await conn.sendRequest<Location[]>("textDocument/references", {
+        textDocument: { uri },
+        position: { line: 0, character: 4 },
+        context: { includeDeclaration: false },
+      });
+      expect(
+        refs.filter(
+          (ref) => decodeURIComponent(ref.uri).toLowerCase() === decodeURIComponent(uri).toLowerCase()
+        )
+      ).toHaveLength(1);
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri } });
+      expect(await conn.sendRequest("workspace/symbol", { query: "policy_vanilla_buffer" })).toEqual([]);
+      expect(await conn.sendRequest("workspace/symbol", { query: "policy_vanilla_disk" })).toEqual([]);
+    } finally {
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri } });
+      await configure(restore);
+      fs.rmSync(vanillaDir, { recursive: true, force: true });
+    }
+  });
 });
 
 /**
@@ -2336,5 +3057,70 @@ describe.skipIf(!hasServer)("LSP smoke: client capability object", () => {
         options: { insertSpaces: true, tabSize: 4 },
       })
     ).toEqual([]);
+  });
+
+  it("renames localization declarations over the wire and drops transient non-active-language loc keys on close", async () => {
+    const key = "px_loc_rename_title";
+    const renamed = "px_loc_renamed_title";
+    const loc = path.join(modDir, "localization/english/px_rename_l_english.yml");
+    const usage = path.join(modDir, "common/decisions/px_loc_rename.txt");
+    const german = path.join(modDir, "localization/german/px_transient_l_german.yml");
+    const locUri = toUri(loc);
+    const germanUri = toUri(german);
+    const localization = `l_english:\r\n ${key}:7 "Keep title" # keep\r\n`;
+    const script = `px_loc_probe = {\r\n title = ${key}\r\n}\r\n`;
+    const germanText = `l_german:\n px_german_only_transient_key:0 "Nur Deutsch"\n`;
+    const files: string[] = [];
+    const write = async (file: string, text: string) => {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, "\uFEFF" + text);
+      files.push(file);
+      await conn.sendNotification("workspace/didChangeWatchedFiles", {
+        changes: [{ uri: toUri(file), type: 1 }],
+      });
+    };
+    try {
+      await write(loc, localization);
+      await write(usage, script);
+      await conn.sendNotification("textDocument/didOpen", {
+        textDocument: { uri: locUri, languageId: "paradox-loc", version: 4, text: localization },
+      });
+      const params = { textDocument: { uri: locUri }, position: { line: 1, character: 2 } };
+      expect(await conn.sendRequest("textDocument/prepareRename", params)).toEqual({
+        start: { line: 1, character: 1 },
+        end: { line: 1, character: 1 + key.length },
+      });
+      const result = await conn.sendRequest<WorkspaceEdit>("textDocument/rename", {
+        ...params,
+        newName: renamed,
+      });
+      const edits = result.documentChanges as TextDocumentEdit[];
+      expect(edits.map((e) => decodeURIComponent(e.textDocument.uri).toLowerCase()).sort()).toEqual(
+        [locUri, toUri(usage)].map((u) => decodeURIComponent(u).toLowerCase()).sort()
+      );
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri: locUri } });
+
+      // Non-active-language loc file: indexed while open, cleaned up completely on close.
+      await write(german, germanText);
+      await conn.sendNotification("textDocument/didOpen", {
+        textDocument: { uri: germanUri, languageId: "paradox-loc", version: 1, text: germanText },
+      });
+      const whileOpen = await conn.sendRequest<{ name: string }[]>("workspace/symbol", {
+        query: "px_german_only_transient_key",
+      });
+      expect(whileOpen.some((s) => s.name === "px_german_only_transient_key")).toBe(true);
+      await conn.sendNotification("textDocument/didClose", { textDocument: { uri: germanUri } });
+      const afterClose = await conn.sendRequest<{ name: string }[]>("workspace/symbol", {
+        query: "px_german_only_transient_key",
+      });
+      expect(afterClose.some((s) => s.name === "px_german_only_transient_key")).toBe(false);
+    } finally {
+      for (const file of files) {
+        fs.rmSync(file, { force: true });
+        await conn.sendNotification("workspace/didChangeWatchedFiles", {
+          changes: [{ uri: toUri(file), type: 3 }],
+        });
+      }
+    }
   });
 });

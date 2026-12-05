@@ -24,6 +24,18 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { createHash } from "crypto";
+import {
+  isShaderDocument,
+  isResourceDocument,
+  provideResourceCompletion,
+  provideResourceDefinition,
+  resourceGroupReferenceAt,
+  provideResourceHover,
+  provideResourceLinks,
+  provideResourceSymbols,
+  provideResourceFolding,
+  provideResourceFormatting,
+} from "./features/resourceLanguage";
 // Named import: the bundler inlines just the version string (not the whole
 // manifest), and the same source works when tests import from src.
 import { version as SERVER_VERSION } from "../package.json";
@@ -48,57 +60,14 @@ import {
   type LocTextParams,
   type LookupLocParams,
   type ModFileChangeParams,
-  type ModScopedParams,
   type ReloadDocsParams,
   type ReloadDocsResult,
-  eventBannerRequest,
-  eventDetailRequest,
   exampleWikiRequest,
   exampleWikiEntryRequest,
   exampleWikiVariableKinds,
   type ExampleWikiEntryParams,
   type ExampleWikiParams,
   type ExampleWikiKind,
-  dynastyTreeRequest,
-  eventGraphRequest,
-  eventValueOptionsRequest,
-  eventVocabularyRequest,
-  definitionFormRequest,
-  definitionEditRequest,
-  modifierFormatsRequest,
-  type ModifierFormatsParams,
-  type DefinitionFormParams,
-  type DefinitionEditParams,
-  guiTreeRequest,
-  locCoverageRequest,
-  modOverviewRequest,
-  overridesRequest,
-  type DynastyTreeParams,
-  type EventBannerParams,
-  type EventDetailParams,
-  type EventGraphParams,
-  type EventValueOptionsParams,
-  type EventVocabularyParams,
-  type GuiTreeParams,
-  guiLayoutRequest,
-  type GuiLayoutParams,
-  guiWidgetEditRequest,
-  type GuiWidgetEditParams,
-  guiSourceEditRequest,
-  type GuiSourceEditParams,
-  guiWidgetInfoRequest,
-  type GuiWidgetInfoParams,
-  guiDependenciesRequest,
-  type GuiDependenciesParams,
-  guiVocabularyRequest,
-  guiPreviewRequest,
-  GUI_PREVIEW_MAX,
-  type GuiPreviewParams,
-  type GuiPreviewResult,
-  guiSaveValuesRequest,
-  type GuiSaveValuesParams,
-  type GuiSaveValuesResult,
-  type GuiVocabularyParams,
   dependenciesRequest,
   type DependenciesParams,
   scopeAtRequest,
@@ -110,30 +79,16 @@ import {
   type SnippetsResult,
   type ScopeAtResult,
 } from "@px-lsp/protocol/protocol";
-import { buildGuiTree } from "./features/guiTree";
-import { resolveGuiText, type ResolvedText } from "./gui/textResolve";
-import { previewEntries } from "./gui/previewService";
-import { readSaveValues } from "./gui/saveValues";
-import {
-  computeGuiLayoutResult,
-  getGuiDefs,
-  profileMeasurer,
-  getGuiScriptLinks,
-  invalidateGuiDefsCache,
-  observeGuiStoreBuild,
-  VIEWPORT,
-} from "./gui/layoutService";
-import { computeGuiWidgetEdit } from "./gui/widgetEdit";
-import { computeGuiSourceEdit, computeGuiSourceEdits } from "./gui/sourceEditService";
-import { computeGuiVocabulary } from "./gui/vocabulary";
-import { computeGuiWidgetInfo } from "./gui/widgetInfo";
-import { computeGuiDependencies, computeGuiUses } from "./gui/guiDependencies";
+import { registerMeshHandlers } from "./handlers/meshHandlers";
+import { registerGuiHandlers } from "./handlers/guiHandlers";
+import { registerOverviewHandlers } from "./handlers/overviewHandlers";
+import { getGuiScriptLinks, invalidateGuiDefsCache, observeGuiStoreBuild } from "./gui/layoutService";
+import { computeGuiUses } from "./gui/guiDependencies";
 import { provideGuiCompletion, provideGuiHover } from "./features/guiLanguage";
 import { provideGuiDefinition, type GuiPaths } from "./features/guiNavigation";
 import { provideDataFnCompletion, provideDataFnHover, provideDataFnSignature } from "./features/datafunction";
 import { datafunctionExpressionAt } from "./features/datafunctionContext";
 import { getLineText, isScriptLanguage } from "./documents";
-import { computeEventDetail } from "./overview/eventDetail";
 import {
   buildExampleWikiIndex,
   computeExampleWikiEntry,
@@ -167,6 +122,13 @@ import { extractDefinitions } from "./index/extract";
 import { extractReferences } from "./index/references";
 import { scanModRootFused } from "./index/fusedScan";
 import { LazyReferenceScanner, type LazyRefRoot } from "./index/lazyRefs";
+import {
+  normalizeIndexingPolicy,
+  shouldIndexFile,
+  indexingGroupForExtension,
+  isIndexCoverageLimited,
+  indexCoverageMessage,
+} from "@px-lsp/protocol/indexingPolicy";
 import { ModOriginResolver } from "./index/modOrigin";
 import { loadSchema, type SchemaData } from "./schema/loader";
 import { VARIABLE_KINDS } from "./games/jomini/variables";
@@ -218,17 +180,8 @@ import { buildSnippetList } from "./features/snippetList";
 import { buildSnippetCatalogue } from "./features/snippetCatalogue";
 import { resolveClientCapabilities, setClientCapabilities } from "./clientMode";
 import { isIgnoredByConfig, isSuppressedInline, scanInlineSuppressions } from "@px-lsp/protocol/suppression";
-import { computeModOverview } from "./overview/modOverview";
 import { LocalizationCoverage } from "./overview/locCoverageCache";
 import { lookupLocLanguage, type LocalizationRoot } from "./overview/lookupLocLanguage";
-import { computeOverrides } from "./overview/overrides";
-import { computeEventGraph } from "./overview/eventGraph";
-import { computeDynastyTree } from "./overview/dynastyTree";
-import { computeEventVocabulary, computeValueOptions } from "./overview/eventVocabulary";
-import { computeEventBanner } from "./overview/eventBanner";
-import { computeDefinitionForm } from "./creators/definitionForm";
-import { computeDefinitionEdits } from "./creators/definitionEdit";
-import { computeModifierFormats } from "./creators/modifierFormats";
 import { computeLocText, type LocTextDeps } from "./features/locText";
 import { computeDependencies } from "./overview/dependencies";
 import { wordRangeAt } from "./wordAt";
@@ -323,6 +276,7 @@ let scanGeneration = 0;
 let schema: SchemaData = loadSchema(null);
 /** Index selection is separate from the schema used by open-file features. */
 let indexSchema: SchemaData = schema;
+let indexingPolicy = normalizeIndexingPolicy({});
 /** namespace declarations per mod file, folded into data.modNamespaces. */
 const namespacesByFile = new Map<string, string[]>();
 
@@ -357,7 +311,9 @@ function refreshLazyRefs(): void {
     source: "parent" as const,
   }));
   if (settings.gamePath) roots.push({ root: settings.gamePath, source: "vanilla" });
-  lazyRefs.setRoots(roots, isEngineToken, settings.indexAssets !== false, schema);
+  lazyRefs.setRoots(roots, isEngineToken, settings.indexAssets !== false, schema, indexingPolicy, (file) =>
+    documents.all().some((doc) => doc.uri.startsWith("file:") && matchesSourceFile(file, doc.uri))
+  );
 }
 
 /** Bundled frequency tables: completion ranks with them, the Examples Wiki
@@ -769,6 +725,8 @@ function sendStatus(): StatusPayload {
   // so its own cost is part of the trace (§A2).
   const total = perfSpan("sendStatus stats()", () => data.index.stats().total);
   const payload: StatusPayload = {
+    indexCoverage: data.index.coverageLimited ? "limited" : "full",
+    indexCoverageMessage: indexCoverageMessage(indexingPolicy),
     tokens: data.tokens.length,
     tokensFromScriptDocs,
     tokensFromBundledDumps,
@@ -793,8 +751,8 @@ function sendStatus(): StatusPayload {
       : "bundled";
   const line = `status: ${payload.tokens} tokens (${source}), ${
     payload.definitions
-  } definitions${payload.indexing ? ", indexing…" : ""}`;
-  const key = `${payload.indexing}|${payload.tokens === 0}|${payload.definitions === 0}`;
+  } definitions${payload.indexing ? ", indexing…" : ""}${payload.indexCoverageMessage ? `; ${payload.indexCoverageMessage}` : ""}`;
+  const key = `${payload.indexing}|${payload.tokens === 0}|${payload.definitions === 0}|${payload.indexCoverageMessage ?? ""}`;
   if (key !== lastLoggedStatus) {
     lastLoggedStatus = key;
     log(line);
@@ -1009,20 +967,29 @@ function harvestEngineData(): void {
   // engine + game + dependency parents so mod definitions win.
   const parentLayerRoots = dependencyParentRoots();
   const modLayerRoots = [...(settings.modPath ? [settings.modPath] : []), ...workspaceModRoots()];
+  const open = documents.all().filter((doc) => doc.uri.startsWith("file:"));
+  const openFiles = open.map((doc) => URI.parse(doc.uri).fsPath);
+  const documentFor = (file: string) => open.find((doc) => matchesSourceFile(file, doc.uri));
+  const include = (root: string) => (file: string) =>
+    documentFor(file) !== undefined || shouldIndexFile(indexingPolicy, path.relative(root, file));
+  const read = (file: string) => documentFor(file)?.getText() ?? readFileStripBom(file);
   const defines = new DefinesIndex();
-  for (const root of engineRoots()) defines.addLayer(root, "jomini");
-  if (settings.gamePath) defines.addLayer(settings.gamePath, "game");
-  for (const root of parentLayerRoots) defines.addLayer(root, "parent");
-  for (const root of modLayerRoots) defines.addLayer(root, "mod");
+  for (const root of engineRoots()) defines.addLayer(root, "jomini", include(root), read, openFiles);
+  if (settings.gamePath)
+    defines.addLayer(settings.gamePath, "game", include(settings.gamePath), read, openFiles);
+  for (const root of parentLayerRoots) defines.addLayer(root, "parent", include(root), read, openFiles);
+  for (const root of modLayerRoots) defines.addLayer(root, "mod", include(root), read, openFiles);
   data.defines = defines;
   const tDef = Date.now() - t0;
 
   const t1 = Date.now();
   const textFormatting = new TextFormattingIndex();
-  for (const root of engineRoots()) textFormatting.addLayer(root, "jomini");
-  if (settings.gamePath) textFormatting.addLayer(settings.gamePath, "game");
-  for (const root of parentLayerRoots) textFormatting.addLayer(root, "parent");
-  for (const root of modLayerRoots) textFormatting.addLayer(root, "mod");
+  for (const root of engineRoots()) textFormatting.addLayer(root, "jomini", include(root), read, openFiles);
+  if (settings.gamePath)
+    textFormatting.addLayer(settings.gamePath, "game", include(settings.gamePath), read, openFiles);
+  for (const root of parentLayerRoots)
+    textFormatting.addLayer(root, "parent", include(root), read, openFiles);
+  for (const root of modLayerRoots) textFormatting.addLayer(root, "mod", include(root), read, openFiles);
   data.textFormatting = textFormatting;
   log(
     `harvested defines: ${defines.count} constants (${tDef}ms), ` +
@@ -1105,7 +1072,7 @@ async function scanRootChunked(
         if (generation !== scanGeneration) return null; // superseded
         await yieldNow();
       } else {
-        files.push(file);
+        if (shouldIndexFile(indexingPolicy, path.relative(root, file))) files.push(file);
       }
     }
     if (entry.kind === "loc_key") {
@@ -1154,6 +1121,7 @@ async function scanModRootBoth(root: string, generation: number): Promise<number
   const t0 = Date.now();
   const result = await scanModRootFused(root, {
     schema: indexSchema,
+    includeFile: (file) => shouldIndexFile(indexingPolicy, path.relative(root, file)),
     // Both callers are workspace mods; dependency parents never reach here.
     source: "mod",
     locLanguage: settings.locLanguage,
@@ -1226,16 +1194,21 @@ async function buildIndex(): Promise<void> {
     log,
     settings.gamePath
   );
-  indexSchema =
-    settings.indexAssets === false
-      ? { ...schema, entries: schema.entries.filter((e) => e.ext?.toLowerCase() !== ".asset") }
-      : schema;
+  indexingPolicy = normalizeIndexingPolicy(settings);
+  indexSchema = {
+    ...schema,
+    entries: schema.entries.filter((entry) => {
+      const group = indexingGroupForExtension(entry.ext ?? ".txt");
+      return group !== undefined && indexingPolicy.groups[group];
+    }),
+  };
   data.completableKinds = new Set([
     ...schema.entries.filter((e) => e.completable !== false).flatMap(definitionKinds),
     "saved_scope",
     ...VARIABLE_KINDS,
   ]);
   data.index = new DefinitionIndex();
+  data.index.coverageLimited = isIndexCoverageLimited(indexingPolicy);
   // The shared identifiers of the index we are replacing die with it (§C2).
   resetInternTable();
   data.refIndex.clear();
@@ -1288,7 +1261,7 @@ async function buildIndex(): Promise<void> {
       const gamePath = settings.gamePath;
       const t0 = Date.now();
       const version = detectGameVersion(gamePath);
-      const cacheIdentity = createIndexCacheIdentity(gamePath, indexSchema.entries);
+      const cacheIdentity = createIndexCacheIdentity(gamePath, indexSchema.entries, indexingPolicy);
       const cacheFile = path.join(
         storageDir,
         `vanillaIndex${activeProfile().cacheSuffix}-${settings.locLanguage}${settings.indexAssets === false ? "-no-assets" : ""}-${indexCacheKey(cacheIdentity)}.json`
@@ -1403,23 +1376,52 @@ function rescanModFile(fsPath: string): void {
   // already published by the disk index for consumers that retain source paths.
   fsPath = data.index.inFile(fsPath)[0]?.file ?? fsPath;
   const lower = fsPath.toLowerCase();
-  if (settings.indexAssets === false && lower.endsWith(".asset")) return;
   const wsRoot = workspaceRootOf(fsPath);
-  const parentRoot = wsRoot ? null : parentRoots().find((r) => lower.startsWith(r.toLowerCase()));
-  if (!wsRoot && !parentRoot) return;
-  const root = wsRoot ?? parentRoot!;
-  const source = wsRoot ? ("mod" as const) : ("parent" as const);
+  const contains = (root: string) => {
+    const relative = path.relative(root, fsPath);
+    return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+  };
+  const parentRoot = wsRoot ? null : parentRoots().find(contains);
+  const vanillaRoot =
+    wsRoot || parentRoot
+      ? null
+      : [...engineRoots(), ...(settings.gamePath ? [settings.gamePath] : [])].find(contains);
+  if (!wsRoot && !parentRoot && !vanillaRoot) return;
+  const root = wsRoot ?? parentRoot ?? vanillaRoot!;
+  const source = wsRoot ? ("mod" as const) : parentRoot ? ("parent" as const) : ("vanilla" as const);
+  const open = documents
+    .all()
+    .find((doc) => doc.uri.startsWith("file:") && matchesSourceFile(fsPath, doc.uri));
+  // Excluded open files are transient. Closing removes their definitions and
+  // references without reading the excluded disk file.
+  if (!open && !shouldIndexFile(indexingPolicy, path.relative(root, fsPath))) {
+    rescanDigests.delete(lower);
+    const changed = data.index.inFile(fsPath).length > 0 || data.refIndex.inFile(fsPath).length > 0;
+    data.index.removeFile(fsPath);
+    data.refIndex.removeFile(fsPath);
+    namespacesByFile.delete(lower);
+    rebuildModNamespaces();
+    if (changed) indexChanged(`closed excluded file ${path.basename(fsPath)}`);
+    return;
+  }
 
   const entry = classifyFile(root, fsPath, schema.entries);
   const isScript = lower.endsWith(".txt") || entry?.extraction === "named-block";
   if (!entry && !isScript) return;
-  if (entry?.kind === "loc_key" && !isWantedLocFile(path.relative(root, fsPath), settings.locLanguage))
+  if (
+    !open &&
+    entry?.kind === "loc_key" &&
+    !isWantedLocFile(path.relative(root, fsPath), settings.locLanguage)
+  ) {
+    rescanDigests.delete(lower);
+    const changed = data.index.inFile(fsPath).length > 0 || data.refIndex.inFile(fsPath).length > 0;
+    data.index.removeFile(fsPath);
+    data.refIndex.removeFile(fsPath);
+    if (changed) indexChanged(`closed non-active localization file ${path.basename(fsPath)}`);
     return;
+  }
 
   const tParse = Date.now();
-  const open = documents
-    .all()
-    .find((doc) => doc.uri.startsWith("file:") && matchesSourceFile(fsPath, doc.uri));
   const content = open
     ? open.getText().replace(/^\uFEFF/, "")
     : fs.existsSync(fsPath)
@@ -1443,10 +1445,10 @@ function rescanModFile(fsPath: string): void {
   // References and namespaces are tracked for every workspace mod (matching
   // buildIndex); read-only dependency parents stay definition-only.
   const isWorkspaceMod = wsRoot !== null;
-  if (isWorkspaceMod && isScript) {
+  if (isScript) {
     perfSpan("rescan refs remove", () => data.refIndex.removeFile(fsPath));
     namespacesByFile.delete(fsPath.toLowerCase());
-    if (content !== null) {
+    if (content !== null && (isWorkspaceMod || open)) {
       const extracted = perfSpan("rescan refs extract", () =>
         extractReferences(content, fsPath, source, schema, isEngineToken)
       );
@@ -1454,7 +1456,8 @@ function rescanModFile(fsPath: string): void {
         data.refIndex.addAll(extracted.references);
         data.index.addAll(extracted.implicitDefs);
       });
-      if (extracted.namespaces.length > 0) namespacesByFile.set(fsPath.toLowerCase(), extracted.namespaces);
+      if (isWorkspaceMod && extracted.namespaces.length > 0)
+        namespacesByFile.set(fsPath.toLowerCase(), extracted.namespaces);
     }
     perfSpan("rescan namespaces", () => rebuildModNamespaces());
   }
@@ -1553,6 +1556,7 @@ connection.onInitialize((params: InitializeParams): InitializeResult => {
       inlayHintProvider: true,
       documentSymbolProvider: true,
       foldingRangeProvider: true,
+      documentLinkProvider: { resolveProvider: false },
       colorProvider: true,
       referencesProvider: true,
       documentFormattingProvider: true,
@@ -1642,7 +1646,9 @@ function applySettings(incoming: Partial<ParadoxSettings>, replace: boolean): vo
     JSON.stringify(newSettings.diagnosticsIgnorePatterns) !==
       JSON.stringify(settings.diagnosticsIgnorePatterns) ||
     newSettings.diagnosticsVanilla !== settings.diagnosticsVanilla;
-  const assetIndexChanged = (newSettings.indexAssets !== false) !== (settings.indexAssets !== false);
+  const indexPolicyChanged =
+    JSON.stringify(normalizeIndexingPolicy(newSettings)) !==
+    JSON.stringify(normalizeIndexingPolicy(settings));
   settings = newSettings;
   setHoverDetail(settings.hoverDetail ?? "standard");
   completion.setSettings(settings);
@@ -1652,8 +1658,8 @@ function applySettings(incoming: Partial<ParadoxSettings>, replace: boolean): vo
     clearPathCaches();
     loadDocs(false);
     startIndexBuild("paths changed");
-  } else if (assetIndexChanged) {
-    startIndexBuild("asset indexing changed");
+  } else if (indexPolicyChanged) {
+    startIndexBuild("background parsing settings changed");
   }
   // Index-dependent diagnostics wait for the completed build; suppression-only updates stay immediate.
   if (diagChanged && !indexing) {
@@ -1754,12 +1760,45 @@ function indexRead<T>(label: string, fn: () => T): T {
   return perfSpan(label, fn);
 }
 
-function mentionsTextFormatting(fsPath: string): boolean {
-  try {
-    return fs.readFileSync(fsPath, "utf8").includes("textformatting");
-  } catch {
-    return false;
+function backgroundFileAllowed(file: string): boolean {
+  const roots = [
+    ...(settings.modPath ? [settings.modPath] : []),
+    ...parentRoots(),
+    ...engineRoots(),
+    ...(settings.gamePath ? [settings.gamePath] : []),
+  ];
+  return roots.some((root) => shouldIndexFile(indexingPolicy, path.relative(root, file)));
+}
+
+/** Only define sources and known/current format sources need this separate harvest. */
+function refreshEngineDataForFile(fsPath: string): void {
+  const lower = fsPath.toLowerCase().replace(/\\/g, "/");
+  const isDefines = lower.endsWith(".txt") && lower.includes("/common/defines/");
+  const isGui = lower.endsWith(".gui");
+  if (!isDefines && !isGui) return;
+  const roots = [
+    ...engineRoots(),
+    ...(settings.gamePath ? [settings.gamePath] : []),
+    ...parentRoots(),
+    ...(settings.modPath ? [settings.modPath] : []),
+  ];
+  if (
+    !roots.some((root) => {
+      const relative = path.relative(root, fsPath);
+      return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+    })
+  )
+    return;
+  if (!isDefines && !data.textFormatting.hasSource(fsPath)) {
+    const open = documents
+      .all()
+      .find((doc) => doc.uri.startsWith("file:") && matchesSourceFile(fsPath, doc.uri));
+    if (!open && !backgroundFileAllowed(fsPath)) return;
+    const text = open?.getText() ?? readFileStripBom(fsPath);
+    if (!text?.toLowerCase().includes("textformatting")) return;
   }
+  harvestEngineData();
+  scheduleRefresh();
 }
 
 function applyModFileChange(fsPath: string): void {
@@ -1769,14 +1808,7 @@ function applyModFileChange(fsPath: string): void {
   if (lower.endsWith(".mod") || lower.endsWith("metadata.json")) refreshModOrigin();
   if (lower.endsWith(".gui")) invalidateGuiDefsCache();
   if (isCalendarFile(fsPath, activeProfile())) calendarByRoot.clear();
-  // Full re-harvest when a mod defines file or a gui file WITH textformatting
-  // changed. Not on every .gui: the harvest reads only those out of gui/, and
-  // autosave fires this after every GUI editor gesture.
-  if (
-    lower.replace(/\\/g, "/").includes("common/defines/") ||
-    (lower.endsWith(".gui") && mentionsTextFormatting(fsPath))
-  )
-    harvestEngineData();
+  refreshEngineDataForFile(fsPath);
 }
 
 connection.onNotification(modFileChangedNotification, (params: ModFileChangeParams) => {
@@ -1790,114 +1822,9 @@ connection.onRequest(reloadDocsRequest, (params: ReloadDocsParams): ReloadDocsRe
 
 connection.onRequest(indexStatsRequest, () => data.index.stats());
 
-connection.onRequest(modOverviewRequest, (params: ModScopedParams | null) =>
-  computeModOverview(data, focusFilter(params?.modRoot))
-);
-
-connection.onRequest(locCoverageRequest, async (params: ModScopedParams | null) => {
-  flushModFileChanges();
-  const started = performance.now();
-  // Coverage is inherently per-mod: default to the first workspace mod when
-  // the client sends no focus (older clients, tests).
-  const root = params?.modRoot ?? settings.modPath ?? workspaceModRoots()[0] ?? null;
-  try {
-    return await localizationCoverage.get(root, settings.locLanguage, schema.entries, focusFilter(root));
-  } finally {
-    perf(`locCoverage ${(performance.now() - started).toFixed(1)}ms`);
-  }
-});
-
-connection.onRequest(overridesRequest, (params: ModScopedParams | null) =>
-  computeOverrides(data, settings.gamePath, focusFilter(params?.modRoot))
-);
-
-connection.onRequest(eventGraphRequest, (params: EventGraphParams) =>
-  computeEventGraph(data, params ?? {}, focusFilter(params?.modRoot))
-);
-
-// The dynasty picker list, or one dynasty's houses and members. The whole
-// character corpus is read once per index revision (see overview/dynastyTree.ts);
-// a profile without a `dynasty` schema kind answers supported: false.
-connection.onRequest(dynastyTreeRequest, (params: DynastyTreeParams | null) =>
-  computeDynastyTree(data, params ?? {}, focusFilter(params?.modRoot))
-);
-
-// What an event editor may offer: the profile's structure table, the schema's
-// reference fields resolved through the index, and the script_docs tokens.
-// Never a hand-written name list.
-connection.onRequest(eventVocabularyRequest, (params: EventVocabularyParams | null) =>
-  computeEventVocabulary(data, schema, focusFilter(params?.modRoot))
-);
-
-// The value set one VALUE belongs to, for the graph inspector's nested rows:
-// resolve the value through the index, answer every definition of its kind.
-connection.onRequest(eventValueOptionsRequest, (params: EventValueOptionsParams | null) =>
-  computeValueOptions(data, params?.value ?? "", focusFilter(params?.modRoot))
-);
-
-// The theme's illustration, through the game's own event_themes ->
-// event_backgrounds hops. Answering "nothing resolved" is a real answer.
-connection.onRequest(eventBannerRequest, (params: EventBannerParams) =>
-  computeEventBanner(data, params?.theme ?? "")
-);
-
-// What a visual creator may offer for one definition kind: the schema entry,
-// the harvested structure keys, the index (options and the mod's own
-// definitions) and the modifier tokens. Never a hand-written field list.
-connection.onRequest(definitionFormRequest, (params: DefinitionFormParams | null) =>
-  computeDefinitionForm(data, schema, params ?? { kind: "" }, focusFilter(params?.modRoot))
-);
-
-// The script sibling of guiSourceEdit: the creators' writes as offsets into the
-// text the host handed over, applied there as one WorkspaceEdit.
-connection.onRequest(definitionEditRequest, (params: DefinitionEditParams | null) =>
-  computeDefinitionEdits(params)
-);
-
-// How the game itself prints a modifier: the profile's format folder, the loc
-// index and the game's own texticon blocks. A profile that names no formats
-// source answers null instead of a made-up label.
-connection.onRequest(modifierFormatsRequest, (params: ModifierFormatsParams | null) =>
-  computeModifierFormats(data, activeProfile().modifierFormats, settings.gamePath, params?.lines)
-);
-
-connection.onRequest(guiTreeRequest, (params: GuiTreeParams) => buildGuiTree(params.text ?? ""));
-
 /** Loc keys resolve through the index (configured language, english files as fallback). */
 function locValue(key: string): string | undefined {
   return data.index.lookup(key).find((d) => d.kind === "loc_key" && d.value !== undefined)?.value;
-}
-
-function guiTextResolver(params: GuiLayoutParams): ((raw: string) => ResolvedText) | undefined {
-  if (params.loc === "raw") return undefined;
-  return (raw) => resolveGuiText(raw, { loc: locValue, previewValues: params.previewValues });
-}
-
-connection.onRequest(guiLayoutRequest, (params: GuiLayoutParams) =>
-  computeGuiLayoutResult(
-    params.text ?? "",
-    settings.gamePath,
-    settings.modPath,
-    settings.parentPaths,
-    engineRoots(),
-    params.visibility,
-    guiTextResolver(params)
-  )
-);
-
-/** The type chain a size guard resolves through is the same store the preview lays out with. */
-function guiDefsForEdits() {
-  return getGuiDefs(settings.gamePath, settings.modPath, settings.parentPaths, engineRoots());
-}
-
-/** Texture paths resolve the way the game loads assets: mod over parents over game. */
-function textureRoots() {
-  return {
-    gamePath: settings.gamePath,
-    modPath: settings.modPath,
-    parentPaths: settings.parentPaths,
-    engineRoots: engineRoots(),
-  };
 }
 
 /** The `GetScriptedGui(...)` index, cached alongside the template/type store. */
@@ -1905,81 +1832,32 @@ function guiLinks() {
   return getGuiScriptLinks(settings.gamePath, settings.modPath, settings.parentPaths, engineRoots());
 }
 
-// One op or a batch, never both: a request carrying the two shapes cannot say
-// which one the caller meant, and guessing would write the wrong set.
-connection.onRequest(guiSourceEditRequest, (params: GuiSourceEditParams) => {
-  const text = params.text ?? "";
-  const defs = guiDefsForEdits();
-  if (params.ops) return params.op ? null : computeGuiSourceEdits(text, params.ops, defs);
-  return computeGuiSourceEdit(text, params.op, defs);
+registerMeshHandlers(connection, {
+  getSettings: () => settings,
+  data,
+  documents,
+  flushModFileChanges,
 });
 
-// The inspector reads through the same store the preview lays out with, so a
-// row it shows is a value the canvas used.
-connection.onRequest(guiWidgetInfoRequest, (params: GuiWidgetInfoParams) =>
-  computeGuiWidgetInfo(params.text ?? "", params.line, guiDefsForEdits(), {
-    placement: params.placement === true,
-    roots: textureRoots(),
-    viewport: VIEWPORT,
-  })
-);
+registerOverviewHandlers(connection, {
+  data,
+  getSettings: () => settings,
+  getSchema: () => schema,
+  workspaceModRoots,
+  focusFilter,
+  localizationCoverage,
+  flushModFileChanges,
+  perf,
+});
 
-// What a designer palette may offer: the bundled harvest for the active game
-// plus this document's own declarations. Never a hand-written name list.
-connection.onRequest(guiVocabularyRequest, (params: GuiVocabularyParams) =>
-  computeGuiVocabulary(params.text ?? "", activeProfile().guiSchema)
-);
-
-// Library tiles: one instance per entry, same store and measurer as the canvas.
-connection.onRequest(guiPreviewRequest, (params: GuiPreviewParams): GuiPreviewResult => ({
-  previews: previewEntries(
-    params.text ?? "",
-    (params.entries ?? []).slice(0, GUI_PREVIEW_MAX),
-    guiDefsForEdits(),
-    profileMeasurer()
-  ),
-}));
-
-// Real values for the designer's `[...]` chips, read out of a save game.
-// Cached per file and mtime: a re-layout asks again and pays nothing, while a
-// save written since the last read is picked up on its own.
-let saveValues: { key: string; result: GuiSaveValuesResult } | null = null;
-connection.onRequest(
-  guiSaveValuesRequest,
-  async (params: GuiSaveValuesParams): Promise<GuiSaveValuesResult> => {
-    const file = params?.path ?? "";
-    let key = file;
-    try {
-      key = `${file}:${fs.statSync(file).mtimeMs}`;
-    } catch {
-      // Unreadable: the read below reports why, and every attempt asks again.
-    }
-    if (saveValues?.key === key) return saveValues.result;
-    const profile = activeProfile();
-    const result = await readSaveValues(file, {
-      gameId: profile.id,
-      schema: profile.saveSchema,
-      loc: locValue,
-    });
-    saveValues = { key, result };
-    return result;
-  }
-);
-
-// The GUI half of the dependency explorer. Same document text the canvas is
-// showing, so a selection answers about what the editor has, not what disk has.
-connection.onRequest(guiDependenciesRequest, (params: GuiDependenciesParams) =>
-  computeGuiDependencies(data, schema, params.text ?? "", params.line, guiLinks())
-);
-
-// Deprecated: the narrow position/size shape, over the same core.
-connection.onRequest(guiWidgetEditRequest, (params: GuiWidgetEditParams) =>
-  computeGuiWidgetEdit(params.text ?? "", params.line, params.property, params.values, guiDefsForEdits())
-);
-
-connection.onRequest(eventDetailRequest, (params: EventDetailParams) =>
-  params?.id ? computeEventDetail(data, schema, params.id, params.file) : null
-);
+registerGuiHandlers(connection, {
+  data,
+  getSettings: () => settings,
+  getSchema: () => schema,
+  engineRoots,
+  locValue,
+  guiLinks,
+});
 
 // The Examples Wiki: one row per name the server knows (the search catalog),
 // and everything known about one of them (the reading pane).
@@ -2166,6 +2044,8 @@ connection.onCompletion((params) =>
   indexRead(`completion ${perfName(params.textDocument.uri)}`, () => {
     const doc = documents.get(params.textDocument.uri);
     if (!doc) return [];
+    if (isShaderDocument(doc) || isResourceDocument(doc))
+      return provideResourceCompletion(doc, params.position, settings);
     // After `@`, only the file's own constants can follow: script and gui alike.
     if (declaresConstants(doc.languageId)) {
       const constants = provideConstantCompletion(doc, params.position);
@@ -2204,6 +2084,8 @@ connection.onHover((params) =>
   indexRead(`hover ${perfName(params.textDocument.uri)}`, () => {
     const doc = documents.get(params.textDocument.uri);
     if (!doc) return null;
+    if (isShaderDocument(doc) || isResourceDocument(doc))
+      return provideResourceHover(doc, params.position, settings);
     // `@name` file constants come first: script and gui files declare them alike.
     if (declaresConstants(doc.languageId)) {
       const constant = provideConstantHover(data, doc, params.position);
@@ -2286,6 +2168,17 @@ connection.onDefinition((params) =>
   indexRead(`definition ${perfName(params.textDocument.uri)}`, () => {
     const doc = documents.get(params.textDocument.uri);
     if (!doc) return [];
+    if (isShaderDocument(doc) || isResourceDocument(doc) || doc.uri.toLowerCase().endsWith(".modifierpack")) {
+      const resource = provideResourceDefinition(doc, params.position, settings, (file) =>
+        documents.all().find((open) => matchesSourceFile(file, open.uri))
+      );
+      if (
+        resource.length ||
+        resourceGroupReferenceAt(doc, params.position) ||
+        !isScriptLanguage(doc.languageId)
+      )
+        return resource;
+    }
     // Loc files: navigate [ ... ] datafunction names (custom loc, saved scopes).
     // Plain loc-key jumps stay with the client-side script-usage provider.
     if (doc.languageId === "paradox-loc") return provideLocDefinition(data, doc, params.position, schema);
@@ -2400,14 +2293,14 @@ connection.onReferences((params) =>
 connection.onPrepareRename((params) => {
   flushModFileChanges();
   const doc = documents.get(params.textDocument.uri);
-  if (!doc || !isScriptLanguage(doc.languageId)) return null;
+  if (!doc || (!isScriptLanguage(doc.languageId) && doc.languageId !== "paradox-loc")) return null;
   return prepareRename(data, doc, params.position, schema);
 });
 
 connection.onRenameRequest((params) => {
   flushModFileChanges();
   const doc = documents.get(params.textDocument.uri);
-  if (!doc || !isScriptLanguage(doc.languageId)) return null;
+  if (!doc || (!isScriptLanguage(doc.languageId) && doc.languageId !== "paradox-loc")) return null;
   return provideRename(
     data,
     doc,
@@ -2427,6 +2320,7 @@ connection.onWorkspaceSymbol((params) => {
 connection.onDocumentSymbol((params) => {
   const doc = documents.get(params.textDocument.uri);
   if (!doc) return [];
+  if (isShaderDocument(doc) || isResourceDocument(doc)) return provideResourceSymbols(doc);
   // One schema lookup per request, not per symbol: this runs on every keystroke.
   const defKind = isScriptLanguage(doc.languageId)
     ? (schemaEntryForFile(URI.parse(doc.uri).fsPath)?.kind ?? null)
@@ -2436,6 +2330,8 @@ connection.onDocumentSymbol((params) => {
 
 connection.onDocumentFormatting((params) => {
   const doc = documents.get(params.textDocument.uri);
+  if (doc && (isShaderDocument(doc) || isResourceDocument(doc)))
+    return provideResourceFormatting(doc, params.options);
   if (!doc || !isScriptLanguage(doc.languageId)) return [];
   return provideFormattingEdits(doc, params.options);
 });
@@ -2443,7 +2339,13 @@ connection.onDocumentFormatting((params) => {
 connection.onFoldingRanges((params) => {
   const doc = documents.get(params.textDocument.uri);
   if (!doc) return [];
+  if (isShaderDocument(doc) || isResourceDocument(doc)) return provideResourceFolding(doc);
   return provideFoldingRanges(doc);
+});
+
+connection.onDocumentLinks((params) => {
+  const doc = documents.get(params.textDocument.uri);
+  return doc && (isShaderDocument(doc) || isResourceDocument(doc)) ? provideResourceLinks(doc, settings) : [];
 });
 
 // Color swatches + the native picker (issue #11). Script and .gui only: the
@@ -2533,7 +2435,7 @@ function validateDocumentNow(doc: TextDocument): void {
   if (doc.languageId === "paradox-loc") {
     const { result, lineIndex } = getLocParse(doc);
     diagnostics = computeLocDiagnostics(result, lineIndex, ctx);
-  } else if (doc.languageId === "paradox-gui") {
+  } else if (doc.languageId === "paradox-gui" || isResourceDocument(doc)) {
     // Structural checks only (unbalanced braces silently break FIOS gui files).
     const { result, lineIndex } = getParse(doc);
     diagnostics = computeScriptDiagnostics(result, lineIndex, ctx);
@@ -2584,6 +2486,11 @@ function filterSuppressed(
 
 documents.onDidOpen((e) => {
   bomByUri.set(e.document.uri, readBomFromDisk(e.document.uri));
+  if (e.document.uri.startsWith("file:")) {
+    lazyRefs.invalidateFile(URI.parse(e.document.uri).fsPath);
+    rescanModFile(URI.parse(e.document.uri).fsPath);
+    refreshEngineDataForFile(URI.parse(e.document.uri).fsPath);
+  }
   validateDocument(e.document);
 });
 
@@ -2623,7 +2530,16 @@ documents.onDidSave((e) => {
 
 documents.onDidClose((e) => {
   const uri = e.document.uri;
-  if (uri.startsWith("file:")) handleModFileChange(URI.parse(uri).fsPath);
+  if (uri.startsWith("file:")) {
+    const fsPath = URI.parse(uri).fsPath;
+    lazyRefs.invalidateFile(fsPath);
+    if (localizationCoverage.invalidate(fsPath)) scheduleRefresh();
+    // Identical text still changes ownership: read-only open references must
+    // leave the persistent index when the document closes.
+    rescanDigests.delete(fsPath.toLowerCase());
+    rescanModFile(fsPath);
+    refreshEngineDataForFile(fsPath);
+  }
   const timer = validationTimers.get(uri);
   if (timer) clearTimeout(timer);
   validationTimers.delete(uri);

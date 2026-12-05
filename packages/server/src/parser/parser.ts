@@ -17,9 +17,6 @@ import {
   ValueStatementNode,
 } from "./cst.js";
 import { Token, tokenize } from "./lexer.js";
-// Display prose only (game name in the unclosed-brace hint) — the parser
-// itself stays game-agnostic.
-import { activeProfile } from "../games/active";
 
 const OPERATORS: ReadonlySet<string> = new Set(["=", "?=", "==", "!=", "<", "<=", ">", ">="]);
 
@@ -271,9 +268,7 @@ class Parser {
         // Unclosed block: report at the opening brace, swallow the rest.
         this.errors.push({
           code: "unclosed-brace",
-          message:
-            "Unclosed '{': the rest of the file is swallowed by this block. " +
-            `${activeProfile().shortName} silently ignores everything after an unbalanced brace.`,
+          message: "Unclosed '{': the rest of the file is swallowed by this block.",
           range: { start: openBrace, end: openBrace + 1 },
         });
         closeBrace = null;

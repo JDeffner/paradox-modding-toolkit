@@ -20,7 +20,7 @@ to humans too.
 
 ## Setup
 
-Use a Node version accepted by `engines.node` in the root [package.json](package.json). That field is the development runtime contract, including the minimum versions required by the webview test dependencies. Use the exact [pnpm](https://pnpm.io) version in its `packageManager` field. A game install is not required for most work; corpus tests skip when their configured inputs are unavailable. These are development requirements. The standalone server also runs on Node 18, which CI checks separately.
+Use a Node version accepted by `engines.node` in the root [package.json](package.json) (`.nvmrc` pins Node 22 to match CI). That field is the development runtime contract, including the minimum versions required by the webview test dependencies. Use the exact [pnpm](https://pnpm.io) version in its `packageManager` field. A game install is not required for most work; corpus tests skip when their configured inputs are unavailable. These are development requirements. The standalone server also runs on Node 18, which CI checks separately.
 
 ```bash
 git clone https://github.com/JDeffner/paradox-modding-toolkit.git
@@ -66,6 +66,7 @@ Two more gates for specific areas:
   behind the `GameProfile` boundary, and this script enforces it.
 - Touching completion ranking? Changes must come with before and after
   numbers from `scripts/rank-eval.ts` and `scripts/fuzzy-diag.ts`, not vibes.
+- Packaged VS Code checks live in `scripts/test-*-vscode.mjs`. `node scripts/test-minimum-vscode.mjs` runs in CI without a game install; feature-specific suites (`test-file-tools-vscode.mjs`, `test-mesh-vscode.mjs`, `test-wiki-vscode.mjs`, `test-settings-vscode.mjs`, etc.) require a packaged VSIX (`pnpm run package:test`) and pass a VS Code executable path.
 
 ## Finding your way
 

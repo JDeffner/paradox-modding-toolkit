@@ -50,13 +50,39 @@ export class DefinesIndex {
   private ns = new Map<string, Map<string, DefineEntry[]>>();
 
   /** Harvest one root's `common/defines` tree at the given layer. */
-  addLayer(root: string, layer: DefineLayer): void {
+  addLayer(
+    root: string,
+    layer: DefineLayer,
+    includeFile?: (file: string) => boolean,
+    readText?: (file: string) => string | null,
+    openFiles: readonly string[] = []
+  ): void {
+    const directory = path.join(root, "common", "defines");
     const files: string[] = [];
-    walkDir(path.join(root, "common", "defines"), ".txt", files);
-    for (const file of files.sort()) {
+    walkDir(directory, ".txt", files);
+    const key = (file: string) =>
+      typeof process !== "undefined" && process.platform === "win32"
+        ? path.normalize(file).toLowerCase()
+        : path.normalize(file);
+    const candidates = new Map(files.map((file) => [key(file), file]));
+    for (const file of openFiles) {
+      const relative = path.relative(directory, file);
+      if (
+        relative === ".." ||
+        relative.startsWith(`..${path.sep}`) ||
+        path.isAbsolute(relative) ||
+        path.extname(file).toLowerCase() !== ".txt"
+      )
+        continue;
+      if (!candidates.has(key(file))) candidates.set(key(file), file);
+    }
+    for (const file of [...candidates.values()].sort()) {
+      if (includeFile && !includeFile(file)) continue;
       let text: string;
       try {
-        text = fs.readFileSync(file, "utf8").replace(/^﻿/, "");
+        const content = readText ? readText(file) : fs.readFileSync(file, "utf8");
+        if (content === null) continue;
+        text = content.replace(/^﻿/, "");
       } catch {
         continue;
       }

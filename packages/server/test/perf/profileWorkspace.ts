@@ -137,6 +137,16 @@ const settings = {
   locLanguage: "english",
   scopeInlayHints: false,
   indexAssets: ws.settings?.["px.indexAssets"] !== false,
+  indexGroups: {
+    script: ws.settings?.["px.indexing.script"] !== false,
+    localization: ws.settings?.["px.indexing.localization"] !== false,
+    gui: ws.settings?.["px.indexing.gui"] !== false,
+  },
+  indexExclude: Array.isArray(ws.settings?.["px.indexing.exclude"])
+    ? (ws.settings["px.indexing.exclude"] as unknown[]).filter(
+        (value): value is string => typeof value === "string"
+      )
+    : [],
   diagnosticsIgnore: [],
   diagnosticsIgnorePatterns: [],
   diagnosticsVanilla: false,
@@ -329,6 +339,7 @@ if (historyFile) {
     recordedAt: new Date().toISOString().slice(0, 10),
     workspace: path.basename(wsFile),
     roots: modRoots.length + (gamePath ? 1 : 0),
+    indexing: { groups: settings.indexGroups, assets: settings.indexAssets, exclude: settings.indexExclude },
     build: SERVER.includes("worktree")
       ? `dist/server.js of a worktree (${SERVER})`
       : "working tree dist/server.js",

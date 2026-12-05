@@ -108,7 +108,7 @@ function boot() {
 }
 
 const groupedKeys = (state: SettingsState) =>
-  ["Game & paths", "Mods", "Editor", "Validation", "Advanced"].flatMap((group) =>
+  ["Game & paths", "Mods", "Editor", "Files & tools", "Validation", "Advanced"].flatMap((group) =>
     state.rows.filter((row) => row.group === group).map((row) => row.key)
   );
 

@@ -32,6 +32,10 @@ export interface ParadoxSettings {
   locLanguage: string;
   /** Index .asset definitions and references across all roots. Default true. */
   indexAssets?: boolean;
+  /** Background parsing groups. Omitted groups remain enabled. */
+  indexGroups?: import("./indexingPolicy").IndexingGroups;
+  /** Root-relative globs excluded from background parsing; open files still parse. */
+  indexExclude?: string[];
   /** Show inferred scope after scope-changing block openers (off by default). */
   scopeInlayHints: boolean;
   /**
@@ -156,6 +160,7 @@ export const clientCommands = {
   openLocalizationSideBySide: "px.openLocalizationSideBySide",
   showReferences: "px.showReferences",
   showExamplesWiki: "px.showExamplesWiki",
+  openMeshPreview: "px.openMeshPreview",
 } as const;
 
 /** Every id in {@link clientCommands}: what a fully capable client registers. */
@@ -250,6 +255,9 @@ export interface LocTextResult {
 /** Notification: data health for the status bar; payload {@link StatusPayload}. */
 export const statusNotification = "paradox/status";
 export interface StatusPayload {
+  /** Coverage of background definition/reference searches. */
+  indexCoverage?: "full" | "limited";
+  indexCoverageMessage?: string;
   tokens: number;
   tokensFromScriptDocs: boolean;
   /** True when the script_docs tokens came from the BUNDLED dump snapshot

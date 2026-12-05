@@ -1,12 +1,15 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { URI } from "vscode-uri";
 import { TextDocument } from "vscode-languageserver-textdocument";
-import type { ParadoxSettings } from "@px-lsp/protocol/protocol";
+import { clientCommands, type ParadoxSettings } from "@px-lsp/protocol/protocol";
 import { ServerData } from "../src/serverData";
 import { ck3Profile } from "../src/games/ck3";
+import { vic3Profile } from "../src/games/vic3";
+import { setActiveProfile } from "../src/games/active";
+import { resolveClientCapabilities, setClientCapabilities } from "../src/clientMode";
 import { extractDefinitions } from "../src/index/extract";
 import { assetCompletion, assetDefinitions, assetHover } from "../src/features/assetLanguage";
 import { devPath } from "../../../scripts/devPaths";
@@ -27,6 +30,10 @@ const settings: ParadoxSettings = {
   diagnosticsVanilla: false,
 };
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
+afterEach(() => {
+  setActiveProfile(ck3Profile);
+  setClientCapabilities(resolveClientCapabilities({ clientCommands: true }));
+});
 let version = 0;
 function document(marked: string, file = path.join(mod, "gfx/models/hat.asset")) {
   const offset = marked.indexOf("|");
@@ -46,8 +53,98 @@ function complete(marked: string, data = new ServerData()) {
   const { doc, pos } = document(marked);
   return assetCompletion(data, settings, doc, pos, entry).items.map((i) => i.label);
 }
+function previewTarget(marked: string, data = new ServerData()) {
+  const { doc, pos } = document(marked);
+  const hover = assetHover(data, settings, doc, pos, entry);
+  const link = JSON.stringify(hover).match(/\[Preview\]\(command:px\.openMeshPreview\?([^)]*)\)/);
+  return link ? JSON.parse(decodeURIComponent(link[1]))[0] : undefined;
+}
 
 describe("context-sensitive asset language", () => {
+  it("previews the hovered declaration, typed reference or resolved binary file", () => {
+    const file = write(path.join(mod, "gfx/models/other.asset"), 'entity = { name = "external" }');
+    const mesh = write(path.join(mod, "gfx/models/hat.mesh"), "");
+    const animation = write(path.join(mod, "gfx/models/shared.anim"), "");
+    const data = new ServerData();
+    data.index.addAll(extractDefinitions(fs.readFileSync(file, "utf8"), entry, file, "mod"));
+    const uri = URI.file(path.join(mod, "gfx/models/hat.asset")).toString();
+    expect(previewTarget('pdxm|esh = { name = "hat" }')).toEqual({ uri, name: "hat" });
+    expect(previewTarget('entity = { name = "h|at" }')).toEqual({ uri, name: "hat" });
+    expect(previewTarget('entity = { attach = { locator = "ext|ernal" } }', data)).toEqual({
+      uri: URI.file(file).toString(),
+      name: "external",
+    });
+    expect(previewTarget('pdxmesh = { file = "ha|t.mesh" }')).toEqual({ uri: URI.file(mesh).toString() });
+    expect(previewTarget('skeletal_animation_set = { animation = { type = "sha|red.anim" } }')).toEqual({
+      uri: URI.file(animation).toString(),
+    });
+    expect(
+      previewTarget('skeletal_animation_set = { animation = { id = "id|le" type = "shared.anim" } }')
+    ).toEqual({
+      uri: URI.file(animation).toString(),
+    });
+    expect(previewTarget('pdxmesh = { file = "abs|ent.mesh" }')).toBeUndefined();
+    expect(previewTarget('pdxmesh = { meshsettings = { name = "Sha|pe" } }')).toBeUndefined();
+  });
+
+  it("keeps animation IDs with their owning mesh or entity, including imported sets", () => {
+    const prefix = `skeletal_animation_set = { name = "shared" animation = { id = "idle_anim" type = "idle.anim" } }
+pdxmesh = { name = "mesh" import = { type = skeletal_animation_set name = "shared" } }
+`;
+    const uri = URI.file(path.join(mod, "gfx/models/hat.asset")).toString();
+    expect(
+      previewTarget(
+        prefix + 'entity = { name = "unit" pdxmesh = "mesh" state = { animation = "idle_an|im" } }'
+      )
+    ).toEqual({ uri, name: "unit", animation: "idle_anim" });
+    expect(
+      previewTarget('pdxmesh = { name = "mesh" animation = { id = "id|le" type = "idle.anim" } }')
+    ).toEqual({
+      uri,
+      name: "mesh",
+      animation: "idle",
+    });
+    expect(
+      previewTarget('pdxmesh = { name = "mesh" additive_animation = { id = "lean" type = "le|an.anim" } }')
+    ).toEqual({
+      uri,
+      name: "mesh",
+      animation: "lean",
+    });
+  });
+
+  it("previews only particle references that resolve to a modern particle file", () => {
+    const file = write(path.join(mod, "gfx/particles/environment/smoke.particle2"), "");
+    for (const block of ["event", "start_event"]) {
+      expect(
+        previewTarget(`entity = { state = { ${block} = { particle = "environment/sm|oke" } } }`)
+      ).toEqual({
+        uri: URI.file(file).toString(),
+      });
+    }
+    write(path.join(mod, "gfx/particles/legacy.particle"), "");
+    expect(previewTarget('entity = { state = { event = { particle = "leg|acy" } } }')).toBeUndefined();
+    expect(previewTarget('entity = { state = { event = { particle = "abs|ent" } } }')).toBeUndefined();
+  });
+
+  it("offers Preview only when the profile supports it and the client registers the command", () => {
+    const marked = 'pdxmesh = { name = "me|sh" }\nentity = { pdxmesh = "mesh" }';
+    setClientCapabilities(
+      resolveClientCapabilities({ client: { commands: [clientCommands.openMeshPreview] } })
+    );
+    expect(previewTarget(marked)).toBeDefined();
+    setClientCapabilities(resolveClientCapabilities({}));
+    expect(previewTarget(marked)).toBeUndefined();
+    const { doc, pos } = document('pdxmesh = { name = "mesh" }\nentity = { pdxmesh = "me|sh" }');
+    expect(JSON.stringify(assetHover(new ServerData(), settings, doc, pos, entry))).toContain(
+      "Go to Definition"
+    );
+    expect(assetDefinitions(new ServerData(), settings, doc, pos, entry)).toHaveLength(1);
+    setClientCapabilities(resolveClientCapabilities({ clientCommands: true }));
+    setActiveProfile(vic3Profile);
+    expect(previewTarget(marked)).toBeUndefined();
+  });
+
   it("completes harvested keys at the root and at the screenshot's nested material", () => {
     expect(complete("pdxm|")).toContain("pdxmesh");
     expect(complete('pdxmesh = { name = "mesh" meshsettings = { texture_| } }')).toEqual(

@@ -1,5 +1,5 @@
 /**
- * GameProfile conformance suite (PLAN.md M2): every registered profile must
+ * GameProfile conformance suite: every registered profile must
  * declare the required identity fields and knowledge tables, and its schema
  * table must pass the structural sanity rules the engine relies on. Runs
  * against ALL profiles so a new game cannot ship a half-declared profile.

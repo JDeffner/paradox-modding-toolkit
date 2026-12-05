@@ -48,12 +48,14 @@ const vscode = acquireVsCodeApi();
 const send = (message: AppToHost) => vscode.postMessage(message);
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const ALL_SETTINGS = "All settings";
-const groups = [ALL_SETTINGS, "Game & paths", "Mods", "Editor", "Validation", "Advanced"];
+const groups = [ALL_SETTINGS, "Game & paths", "Mods", "Editor", "Files & tools", "Validation", "Advanced"];
 const intros: Record<string, string> = {
   [ALL_SETTINGS]: "Search, select a category, or show only the settings you have changed.",
   "Game & paths": "Connect the toolkit to your game. Empty paths use automatic detection when available.",
   Mods: "Choose the content you work on and the dependencies used for reference.",
   Editor: "Adjust suggestions, hover help, and the values written by visual editors.",
+  "Files & tools":
+    "Choose which files are indexed in the background. Excluded files still work when opened. Reference searches cover indexed and open files only.",
   Validation: "Choose when validation runs and which findings appear in Problems.",
   Advanced: "Control indexing, project tools, and troubleshooting options.",
 };

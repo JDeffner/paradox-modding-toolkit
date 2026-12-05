@@ -48,7 +48,7 @@ describe("decodeTga", () => {
 });
 
 const vic3 = devPath("gamePath", "vic3");
-describe.skipIf(!vic3)("vanilla Victoria 3 patterns", () => {
+describe.skipIf(!vic3 || !fs.existsSync(vic3))("vanilla Victoria 3 patterns", () => {
   it("decodes every .tga pattern", () => {
     const dir = path.join(vic3!, "gfx", "coat_of_arms", "patterns");
     const files = fs.readdirSync(dir).filter((f) => f.endsWith(".tga"));

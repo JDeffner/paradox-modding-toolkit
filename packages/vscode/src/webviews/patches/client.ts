@@ -1,5 +1,7 @@
 import type { PatchEntry, PatchResolution } from "@px-lsp/server/compatch/model";
 import type { PatchFilter, PatchViewMessage, PatchViewState } from "./messages";
+import { dropdown } from "../shared/dropdown";
+import { closePopover, isPopoverAnchor } from "../shared/overlay";
 
 export function patchClient(): void {
   const api = (
@@ -38,15 +40,6 @@ export function patchClient(): void {
       ...(supported ? ["source", "manual", ...(entry.fieldsSupported ? ["fields"] : [])] : []),
     ];
     const selected = entry.decision?.resolution;
-    const fieldChoice = (key: string) => {
-      const draft = drafts.get(`${entry.id}:field:${key}`);
-      if (draft !== undefined) return draft;
-      const chosen = selected?.fields?.[key];
-      const fallback =
-        entry.contributors.find((c) => c.id === entry.winner && c.fields[key] !== undefined)?.id ??
-        entry.contributors.find((c) => c.fields[key] !== undefined)?.id;
-      return chosen === null ? "" : (chosen ?? fallback ?? "");
-    };
     return `<div class="section-heading"><h2>${esc(entry.name)}</h2><span class="px-badge">${selected?.mode === "defer" ? "Manual work remains" : labels[entry.state]}</span></div>
       <p>${esc(entry.explanation)}</p>
       ${entry.state === "changed" ? '<p class="notice">The inputs for this decision changed. Your previous choice is shown below. Review it before saving again.</p>' : ""}
@@ -59,13 +52,7 @@ export function patchClient(): void {
           ? `<details><summary>Combine fields</summary><p class="help">Choose the source for each complete field. Repeated fields stay together; their order is preserved.</p><div class="field-grid">${entry.fieldKeys
               .map(
                 (key, index) =>
-                  `<label for="field-${index}">${esc(key)}</label><select id="field-${index}" class="px-select" data-field="${esc(key)}" ${disabled ? "disabled" : ""}><option value="" ${fieldChoice(key) === "" ? "selected" : ""}>Omit this field</option>${entry.contributors
-                    .filter((c) => c.fields[key] !== undefined)
-                    .map(
-                      (c) =>
-                        `<option value="${esc(c.id)}" ${fieldChoice(key) === c.id ? "selected" : ""}>${esc(c.sourceName)}</option>`
-                    )
-                    .join("")}</select>`
+                  `<label for="field-${index}">${esc(key)}</label><button id="field-${index}" aria-label="${esc(key)} source" data-field="${esc(key)}" ${disabled ? "disabled" : ""}></button>`
               )
               .join("")}</div>${button("fields", "Save field choices", disabled, true)}</details>`
           : ""
@@ -74,6 +61,11 @@ export function patchClient(): void {
   }
   function render(): void {
     const active = document.activeElement?.id;
+    for (const button of Array.from(
+      app.querySelectorAll<HTMLButtonElement>('button[aria-expanded="true"]')
+    )) {
+      if (isPopoverAnchor(button)) closePopover();
+    }
     const s = state;
     const locked = s.busy || s.recoveryBlocked;
     const message = `${s.error ? `<div class="notice error" role="alert">${esc(s.error)}</div>` : ""}${s.status ? `<p role="status">${esc(s.status)}</p>` : ""}`;
@@ -86,22 +78,35 @@ export function patchClient(): void {
       <div class="section-heading"><div class="entry-meta"><span>${s.counts.attention} need review</span><span>${s.counts.ready} decisions saved</span>${s.counts.manual ? `<span>${s.counts.manual} left for manual work</span>` : ""}<span>${s.counts.identical} identical</span></div><div class="toolbar">${button("scan", s.needsRefresh ? "Refresh conflicts" : "Scan mods", locked || s.inputs.length < 2, !s.canPrepare)}${s.busy ? (s.canCancel ? button("cancel", "Cancel", false) : "") : button("prepare", "Build patch", !s.canPrepare, true)}${button("restore", "Restore last update", s.busy || !s.canRestore)}</div></div>
       ${message}${s.recoveryBlocked ? '<p class="notice">An earlier write did not finish. Restore it before changing this project.</p>' : ""}
       ${s.issues.length ? `<details class="coverage"><summary>Coverage and source notes (${s.issues.length})</summary><ul>${s.issues.map((issue) => `<li>${esc(issue)}</li>`).join("")}</ul></details>` : ""}
-      <div class="workbench"><nav class="queue" aria-label="Patch conflicts"><h2>Review decisions</h2><label class="help" for="entry-filter">Show</label><select id="entry-filter" class="px-select" ${s.busy ? "disabled" : ""}>${(
-        [
-          ["attention", "Needs review"],
-          ["ready", "Saved decisions"],
-          ["all", "All overlaps"],
-        ] as const
-      )
-        .map(
-          ([value, title]) =>
-            `<option value="${value}" ${s.filter === value ? "selected" : ""}>${title}</option>`
-        )
-        .join(
-          ""
-        )}</select><ul class="entry-list">${s.rows.map((row) => `<li><button class="entry-button" data-entry="${esc(row.id)}" aria-current="${s.selected?.id === row.id}" ${s.busy ? "disabled" : ""}><span class="entry-name">${esc(row.name)}</span><span class="entry-meta">${esc(row.kind)} · ${labels[row.state]}</span></button></li>`).join("")}</ul>${s.rows.length ? `<div class="pagination">${button("previous", "Previous", s.busy || s.page === 0)}<small>${s.page * 40 + 1}–${Math.min((s.page + 1) * 40, s.total)} of ${s.total}</small>${button("next", "Next", s.busy || (s.page + 1) * 40 >= s.total)}</div>` : '<p class="help">No items in this view. Scan the mods or choose another filter.</p>'}</nav><section class="detail">${s.selected ? detail(s.selected) : '<h2>Choose an item to review</h2><p class="help">See each contribution, the expected result, and the choices the toolkit can safely apply.</p>'}</section></div>
+      <div class="workbench"><nav class="queue" aria-label="Patch conflicts"><h2>Review decisions</h2><label class="help" for="entry-filter">Show</label><button id="entry-filter" aria-label="Show conflicts" ${s.busy ? "disabled" : ""}></button><ul class="entry-list">${s.rows.map((row) => `<li><button class="entry-button" data-entry="${esc(row.id)}" aria-current="${s.selected?.id === row.id}" ${s.busy ? "disabled" : ""}><span class="entry-name">${esc(row.name)}</span><span class="entry-meta">${esc(row.kind)} · ${labels[row.state]}</span></button></li>`).join("")}</ul>${s.rows.length ? `<div class="pagination">${button("previous", "Previous", s.busy || s.page === 0)}<small>${s.page * 40 + 1}–${Math.min((s.page + 1) * 40, s.total)} of ${s.total}</small>${button("next", "Next", s.busy || (s.page + 1) * 40 >= s.total)}</div>` : '<p class="help">No items in this view. Scan the mods or choose another filter.</p>'}</nav><section class="detail">${s.selected ? detail(s.selected) : '<h2>Choose an item to review</h2><p class="help">See each contribution, the expected result, and the choices the toolkit can safely apply.</p>'}</section></div>
       ${s.files.length || s.conflicts.length ? `<section class="output"><div class="section-heading"><h2>Patch changes</h2>${button("apply", "Apply patch", !s.canApply, true)}</div><p class="help">Review the file changes before applying. A recovery copy is saved for this update.</p>${s.conflicts.map((c) => `<div class="conflict"><strong class="path">${esc(c.path)}</strong><p>${esc(c.reason)}</p><div class="toolbar">${button("diff", "Compare results", s.busy, false, `data-path="${esc(c.path)}"`)}${button("keep-output", "Keep current output", s.busy, false, `data-path="${esc(c.path)}"`)}${button("generated-output", c.generated === undefined ? "Remove this file" : "Use generated result", s.busy, false, `data-path="${esc(c.path)}"`)}</div></div>`).join("")}${s.files.map((file) => `<div class="file-row"><span><span class="px-badge">${file.action}</span> <span class="path">${esc(file.path)}</span></span>${button("diff", "Review changes", s.busy, false, `data-path="${esc(file.path)}"`)}</div>`).join("")}</section>` : ""}`;
     app.setAttribute("aria-busy", String(s.busy));
+    dropdown(
+      document.getElementById("entry-filter") as HTMLButtonElement,
+      [
+        { value: "attention", label: "Needs review" },
+        { value: "ready", label: "Saved decisions" },
+        { value: "all", label: "All overlaps" },
+      ],
+      s.filter
+    );
+    if (s.selected) {
+      const entry = s.selected;
+      for (const button of Array.from(app.querySelectorAll<HTMLButtonElement>("[data-field]"))) {
+        const key = button.dataset.field!;
+        const contributors = entry.contributors.filter((c) => c.fields[key] !== undefined);
+        const chosen = entry.decision?.resolution.fields?.[key];
+        const fallback = contributors.find((c) => c.id === entry.winner)?.id ?? contributors[0]?.id ?? "";
+        dropdown(
+          button,
+          [
+            { value: "", label: "Omit this field" },
+            ...contributors.map((c) => ({ value: c.id, label: c.sourceName })),
+          ],
+          drafts.get(`${entry.id}:field:${key}`) ?? (chosen === null ? "" : (chosen ?? fallback))
+        );
+      }
+    }
     app.querySelector<HTMLDetailsElement>(".setup")?.addEventListener("toggle", (event) => {
       sourcesOpen = (event.target as HTMLDetailsElement).open;
     });
@@ -114,7 +119,7 @@ export function patchClient(): void {
     if (state.selected && input.id === "manual-text") drafts.set(`${state.selected.id}:text`, input.value);
   });
   app.addEventListener("change", (event) => {
-    const input = event.target as HTMLSelectElement;
+    const input = event.target as HTMLButtonElement;
     if (input.id === "entry-filter") send({ type: "filter", value: input.value as PatchFilter });
     if (input.dataset.field && state.selected)
       drafts.set(`${state.selected.id}:field:${input.dataset.field}`, input.value);
@@ -156,7 +161,7 @@ export function patchClient(): void {
         resolve({
           mode: "fields",
           fields: Object.fromEntries(
-            Array.from(app.querySelectorAll<HTMLSelectElement>("[data-field]")).map((select) => [
+            Array.from(app.querySelectorAll<HTMLButtonElement>("[data-field]")).map((select) => [
               select.dataset.field!,
               select.value || null,
             ])

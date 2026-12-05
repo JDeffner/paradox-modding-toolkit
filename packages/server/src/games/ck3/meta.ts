@@ -8,6 +8,75 @@ import { CK3_SCAFFOLDS } from "./scaffolds";
 import WORKSHOP_TAGS from "../../../data/ck3/workshopTags.json";
 
 export const ck3Meta: GameMeta = {
+  // Verified from the installed sound/init.audio2, gfx, fonts and map_data files.
+  fileTools: {
+    textExtensions: [
+      ".shader",
+      ".fxh",
+      ".audio2",
+      ".asset",
+      ".map",
+      ".heightmap",
+      ".terrain",
+      ".skin",
+      ".font",
+      ".lines",
+      ".vertical_borders",
+      ".modifierpack",
+      ".particle2",
+      ".compound",
+      ".editordata",
+      ".particle",
+    ],
+    particle: true,
+    // animations.modifierpack values name children of these groups in
+    // portrait_modifiers/00_animation_expressions.txt and 00_animation_props.txt.
+    modifierAnimationFields: {
+      animations: {
+        kind: "portrait_modifier_group",
+        group: "animations",
+        folders: ["gfx/portraits/portrait_modifiers"],
+      },
+      animations_props: {
+        kind: "portrait_modifier_group",
+        group: "animations_props",
+        folders: ["gfx/portraits/portrait_modifiers"],
+      },
+    },
+    map: {
+      configPaths: [
+        "map_data/default.map",
+        "map_data/heightmap.heightmap",
+        "gfx/map/terrain/settings.terrain",
+      ],
+      definitionPath: "map_data/definition.csv",
+      adjacencyPath: "map_data/adjacencies.csv",
+      provincesPath: "map_data/provinces.png",
+      packedHeightmapPath: "map_data/packed_heightmap.png",
+      sourceHeightmapPath: "map_data/heightmap.png",
+      csvRoles: {
+        "map_data/definition.csv": {
+          defaults: ["", "", "", "", "", "x", ""],
+          columns: ["ID", "Red", "Green", "Blue", "Name", "Extra"],
+          header: false,
+          sentinelId: 0,
+        },
+        "map_data/adjacencies.csv": {
+          defaults: ["", "", "sea", "-1", "-1", "-1", "-1", "-1", ""],
+          columns: ["From", "To", "Type", "Through", "start_x", "start_y", "stop_x", "stop_y", "Comment"],
+          header: true,
+          sentinelId: -1,
+        },
+      },
+      layers: [
+        { label: "Provinces", path: "map_data/provinces.png", configKey: "provinces" },
+        { label: "Rivers", path: "map_data/rivers.png", configKey: "rivers" },
+        { label: "Source heightmap", path: "map_data/heightmap.png" },
+      ],
+      adjacencyTypes: ["river_large", "sea"],
+    },
+  },
+  meshPreview: true,
   id: "ck3",
   // Verified in the installed game's data folder; read live by the Wiki.
   launchOptionsFile: "_commandline_options.info",
@@ -51,7 +120,13 @@ export const ck3Meta: GameMeta = {
   uiFont: "fonts/Gitan/GitanLatin-Regular.otf",
   guiTextMetrics: GITAN_MEASURED_METRICS,
   scaffolds: CK3_SCAFFOLDS,
-  tiger: { binaryName: "ck3-tiger", repoSlug: "amtep/tiger", confName: "ck3-tiger.conf" },
+  formatDocs: true,
+  tiger: {
+    binaryName: "ck3-tiger",
+    repoSlug: "amtep/tiger",
+    confName: "ck3-tiger.conf",
+    storageSubdir: "tiger",
+  },
   // Visual creators. Every row is backed by a folder the schema table already
   // indexes and a shape read out of the game's own files:
   //   trait          common/traits, documented by common/traits/_traits.info

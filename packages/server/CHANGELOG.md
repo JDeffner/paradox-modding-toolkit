@@ -6,6 +6,24 @@ changes. Before the split it moved inside the extension's version (up to
 0.3.2); that history is in the extension changelog
 (`packages/vscode/CHANGELOG.md`).
 
+## 0.3.11
+
+Ships with the Toolkit 0.6.2 prerelease.
+
+- Allow `paradox-loc` declarations to initiate safe rename (`textDocument/prepareRename` and `textDocument/rename`), and remove transient definitions when closing non-active-language localization files.
+- Evaluate local CommonJS migration artifacts directly from their trust-hashed captured bytes instead of reopening from disk.
+- Fix PascalCase `InputPins`/`OutputPins` rename propagation and reject cyclic links in the particle graph editor.
+- Pre-filter active animation tracks per channel to avoid quadratic sparse-clip stalls, bound `.asset`/`.particle2` disk reads before allocation, disambiguate same-name `pdxmesh`/`entity` preview selections by `kind`, and align `paradox/meshUsages` coverage warnings with `indexingPolicy`.
+- Remove the script parser's dependency on the global game registry and extract modular mesh, GUI and overview request handlers from `server.ts`.
+
+## 0.3.10
+
+Ships with the Toolkit 0.6.1 prerelease.
+
+- Apply background parsing groups and exclusions to all roots, watchers, caches and lazy references. Keep current open documents available, remove excluded-file coverage on close, and disable missing-reference diagnostics and workspace rename while coverage is limited.
+- Add on-demand CK3 resource configuration and separate mixed shader/HLSL language modes, with path completion/navigation, outlines and folding. Retain modifier-pack trigger features and animation-definition links; shader text receives no Jomini diagnostics or script formatting. Keep unverified game profiles explicit.
+- Add bounded PDX mesh and animation decoding, modern particle graph parsing, and read-only CK3 preview and usage requests. Resolve materials, imported animation sets, owners and resources from current source text and content roots, with an independent vanilla baseline. Unsupported clips and particle nodes report their limits without inventing output. Victoria 3 and EU5 return an explicit unsupported result until their workflows are verified.
+
 ## 0.3.9
 
 Ships with Toolkit 0.6.0.

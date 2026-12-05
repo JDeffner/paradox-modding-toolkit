@@ -1,7 +1,8 @@
 import { parentPort, workerData } from "node:worker_threads";
-import { readFile } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import { createHash } from "node:crypto";
-import { createRequire } from "node:module";
+import { createRequire, Module } from "node:module";
+import { dirname, resolve } from "node:path";
 import { resolveProfile } from "../../games/registry";
 import {
   discoverMigration,
@@ -15,6 +16,27 @@ import type { MigrationWorkerRequest, MigrationWorkerResponse } from "./runner";
 
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
+/** Node's CommonJS compiler consumes the captured source without reopening it. */
+function evaluateCommonJs(bytes: Buffer, filename: string): unknown {
+  const NodeModule = Module as typeof Module & { _nodeModulePaths(directory: string): string[] };
+  const artifact = new NodeModule(filename) as Module & {
+    _compile(source: string, filename: string, format: "commonjs"): void;
+  };
+  artifact.filename = filename;
+  artifact.paths = NodeModule._nodeModulePaths(dirname(filename));
+  const cache = createRequire(filename).cache;
+  // Relative imports, including cycles back to this artifact, use its exports.
+  cache[filename] = artifact;
+  try {
+    artifact._compile(bytes.toString("utf8"), filename, "commonjs");
+    artifact.loaded = true;
+    return artifact.exports;
+  } catch (error) {
+    delete cache[filename];
+    throw error;
+  }
+}
+
 async function run(request: MigrationWorkerRequest): Promise<MigrationWorkerResponse> {
   const profile = resolveProfile(request.gameId);
   if (profile.id !== request.gameId) throw new Error("Unknown migration game profile.");
@@ -24,12 +46,13 @@ async function run(request: MigrationWorkerRequest): Promise<MigrationWorkerResp
   let entries: MigrationEntry[];
   let codeHash: string;
   if (request.selection?.localPath) {
-    const filename = request.selection.localPath;
-    if (!/\.(?:c?js|json)$/i.test(filename))
+    const selectedPath = resolve(request.selection.localPath);
+    if (!/\.(?:c?js|json)$/i.test(selectedPath))
       throw new Error("Select a data-only .json catalog or a built, self-contained .cjs or .js artifact.");
+    const dataOnly = /\.json$/i.test(selectedPath);
+    const filename = await realpath(selectedPath);
     const bytes = await readFile(filename);
     codeHash = hash(bytes);
-    const dataOnly = /\.json$/i.test(filename);
     // Executable modules need explicit trust before even evaluating their exports.
     // JSON loads are data reads; every later action still pins the loaded bytes.
     if ((!dataOnly || request.action !== "load") && request.selection.codeHash !== codeHash)
@@ -42,7 +65,7 @@ async function run(request: MigrationWorkerRequest): Promise<MigrationWorkerResp
       );
     const exported: unknown = dataOnly
       ? JSON.parse(bytes.toString("utf8").replace(/^\uFEFF/u, ""))
-      : createRequire(__filename)(filename);
+      : evaluateCommonJs(bytes, filename);
     const value =
       !dataOnly && exported !== null && typeof exported === "object" && "default" in exported
         ? exported.default
@@ -61,7 +84,8 @@ async function run(request: MigrationWorkerRequest): Promise<MigrationWorkerResp
         throw new Error("JSON entries must be data-only advisories with no executable capabilities.");
       validateMigrationManifest(entry);
     }
-    if (hash(await readFile(filename)) !== codeHash) throw new Error("Local artifact changed while loading.");
+    if (hash(await readFile(selectedPath)) !== codeHash)
+      throw new Error("Local artifact changed while loading.");
   } else {
     const entry = profile.migrations.find((item) => item.manifest.id === request.selection?.id);
     if (!entry) throw new Error("Select a migration entry from this game profile.");

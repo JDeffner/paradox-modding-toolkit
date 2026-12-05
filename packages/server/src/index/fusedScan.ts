@@ -38,6 +38,8 @@ const BATCH = 150;
 
 export interface FusedScanDeps {
   schema: SchemaData;
+  /** Filter before any file read. Open-document parsing is a separate path. */
+  includeFile?: (file: string) => boolean;
   source: DefSource;
   locLanguage: string;
   /** Engine-token filter handed to reference extraction (see extractReferences). */
@@ -95,7 +97,7 @@ export async function scanModRootFused(root: string, deps: FusedScanDeps): Promi
       if (deps.superseded()) return null;
       await deps.yieldNow();
     } else {
-      scriptFiles.push(file);
+      if (!deps.includeFile || deps.includeFile(file)) scriptFiles.push(file);
     }
   }
 
@@ -113,7 +115,7 @@ export async function scanModRootFused(root: string, deps: FusedScanDeps): Promi
         if (deps.superseded()) return null;
         await deps.yieldNow();
       } else {
-        files.push(file);
+        if (!deps.includeFile || deps.includeFile(file)) files.push(file);
       }
     }
     if (entry.kind === "loc_key") {

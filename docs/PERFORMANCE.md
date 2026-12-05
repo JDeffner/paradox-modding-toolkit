@@ -353,6 +353,21 @@ Two sequential runs of the prepared 0.5.5 build on `cultivation.code-workspace` 
 
 Indexing took 9,093 ms and 7,785 ms. Test jobs and isolated editor capture hosts had stopped before these samples. OS caches and desktop background load were not controlled. The driver used minimal completion and a synthetic save probe, leaving real mod and game roots read-only. Earlier rows used different game data and workspace contents, so these samples do not establish a speed change against them. The two `0.5.5-preview` rows are in `packages/server/test/perf/history.json`; migration timings are measured separately below.
 
+### Optional file tools (unreleased)
+
+Two sequential runs of the previous server bundle (`f09720a`) and two of the file-tool implementation used Node 24.18.1, installed CK3 1.20.0.4 and the same Cultivation mod root. All background groups were enabled. Each indexed 512,698 definitions and retained 277 MB of heap after collection.
+
+| Median of two runs | Previous server | File tools |
+|---|---|---|
+| Initial index | 9.71 s | 8.09 s |
+| Warm completion | 8 ms | 7.5 ms |
+| Retained heap | 277 MB | 277 MB |
+| Sampled peak RSS | 881 MB | 877 MB |
+
+Task tests and isolated editor hosts were stopped during measurement. OS caches and desktop background load were not controlled, so the timing difference does not establish a speedup. These rows measure the server with default parsing coverage, not the rendering cost of an opened viewer. Packaged editor checks separately confirm that optional tool host bundles remain unloaded at activation and load only on use or selected preload.
+
+CK3 completion ranking is unchanged across all seven contexts and 1,400 sampled positions. Old and current code regenerate identical frequency data apart from its generation timestamp on the same current corpus. That output differs from the committed July table because the installed vanilla corpus grew from 3,072 to 3,294 files; the table was not changed by this work.
+
 ### Migration input capture (0.5.5 preview)
 
 The 0.5.5 preview captures filesystem metadata in bounded batches of 16. Earlier captures visited each entry serially. File content reads and admission remain ordered, and the host retains every freshness survey, input limit and path check. All operations in a metadata batch settle before an error or cancellation returns.
@@ -396,7 +411,22 @@ The baseline and candidate indexed the same CK3 1.21.0 installation and Cultivat
 
 The automated test suite ran concurrently, and disk-cache state was uncontrolled. These timings do not establish a speed change.
 
+### 0.6.1 preview against 0.6.0 stable (2026-11-24)
+
+Both builds indexed the same CK3 1.21.0.3 installation and Cultivation workspace with all background groups enabled. Each indexed 583,451 definitions and used 316 MB of post-GC heap.
+
+| Toolkit build | Indexing | Cold completion | Warm completion | Peak RSS |
+| --- | ---: | ---: | ---: | ---: |
+| 0.6.0 stable | 10.68 s | 177 ms | 9 ms | 977 MB |
+| 0.6.1 preview | 9.38 s | 166 ms | 9 ms | 859 MB |
+
+One run per build. OS disk caches and desktop background load were uncontrolled.
+
 ## Configuring a big workspace
+
+`px.indexing.script`, `px.indexing.localization`, `px.indexing.gui` and `px.indexAssets` control background parsing groups. `px.indexing.exclude` accepts paths and globs relative to each content root; the Explorer's **Exclude from Background Indexing** action adds a selected path. These controls apply to all roots and lazy reference searches. An excluded file still works when opened, and its temporary index entries disappear on close. Limited coverage is shown in status; workspace references and symbols are partial, missing-reference checks are suppressed and workspace rename is unavailable. These settings reduce coverage deliberately; they do not change Tiger's inputs. Their cache identity prevents reuse of an index built under another policy.
+
+The additional resource and shader formats are parsed on demand. Map, particle, media and resource tools use separate host bundles loaded on first use, plus browser bundles loaded when their panels open. `px.preload.map`, `.particles`, `.media` and `.resources` optionally load those host bundles after startup. Preload does not scan files, open panels, decode media or load browser bundles. It reports load failures and can be retried on use. These controls have no measured speed or memory claim; compare the same workspace and policy when recording performance history.
 
 In rough order of effect:
 
@@ -435,8 +465,8 @@ to `"save"`.
 
 ## What VS Code itself indexes
 
-The toolkit's index never reads binary files: the definition scan walks the
-schema folders with an extension filter (`.txt`, `.yml`, `.gui`), and the file
+The toolkit's background index never reads binary files: the definition scan walks the
+schema folders with an extension filter (`.txt`, `.yml`, `.gui`, and profile-supported `.asset`), and the file
 watchers glob the same extensions. A `.dds` never enters it.
 
 VS Code's own machinery is a different story. The built-in search and file

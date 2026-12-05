@@ -8,7 +8,9 @@ import { getParse } from "../parseCache";
 import { parseScript, walkStatements, type AssignmentNode, type RootNode, type ScalarNode } from "../parser";
 import type { AssetField, SchemaEntry } from "../schema/types";
 import type { ServerData } from "../serverData";
-import type { ParadoxSettings } from "@px-lsp/protocol/protocol";
+import { clientCommands, type ParadoxSettings } from "@px-lsp/protocol/protocol";
+import { canRunCommand } from "../clientMode";
+import { activeProfile } from "../games/active";
 import type { CompletionResult } from "./completion";
 import type { Definition } from "@px-lsp/protocol/types";
 import { provideAssetFileCompletion, resolveAssetPath } from "./assetPaths";
@@ -300,15 +302,81 @@ export function assetHover(
   const key = ctx.hit.key.text;
   const rule = assetField(entry, ctx.path, key);
   const count = entry.assetVocabulary?.[ctx.path]?.[key];
-  if (!rule && !count) return null;
   const found = ctx.onKey ? [] : assetDefinitions(data, settings, doc, pos, entry);
-  const text = [
-    `**${key}** (${ctx.path || "asset root"})`,
-    rule?.doc ?? `Graphics property observed in ${count} vanilla declarations.`,
-  ];
+  const preview = assetPreviewTarget(settings, doc, ctx, entry, rule, found);
+  if (!rule && !count && !preview) return null;
+  const text = [`**${key}** (${ctx.path || "asset root"})`];
+  if (rule?.doc) text.push(rule.doc);
+  else if (count) text.push(`Graphics property observed in ${count} vanilla declarations.`);
   if (found.length)
     text.push(
       `Resolved to ${found.length} declaration${found.length === 1 ? "" : "s"}. Use Go to Definition to open.`
     );
+  if (preview)
+    text.push(
+      `[Preview](command:${clientCommands.openMeshPreview}?${encodeURIComponent(JSON.stringify([preview]))})`
+    );
   return { contents: { kind: "markdown", value: text.join("\n\n") } };
+}
+
+/** Keep definition selection in the source asset so dirty editor text remains authoritative. */
+function assetPreviewTarget(
+  settings: ParadoxSettings,
+  doc: TextDocument,
+  ctx: ReturnType<typeof contextAt>,
+  entry: SchemaEntry,
+  rule: AssetField | undefined,
+  found: Location[]
+): { uri: string; name?: string; animation?: string } | undefined {
+  if (!activeProfile().meshPreview || !canRunCommand(clientCommands.openMeshPreview)) return;
+  const hit = ctx.hit!;
+  const owner = ctx.parents[0];
+  const previewable = (node: AssignmentNode | undefined) =>
+    node && (node.key.text === "pdxmesh" || node.key.text === "entity");
+  if (ctx.onKey && ctx.parents.length === 0 && previewable(hit)) {
+    const name = scalar(hit, "name")?.text;
+    if (name) return { uri: doc.uri, name };
+  }
+  if (hit.value?.kind !== "scalar" || ctx.onKey) return;
+  // Installed assets reference .particle2 files below gfx/particles by extensionless name.
+  if (
+    hit.key.text === "particle" &&
+    (ctx.path === "entity/state/event" || ctx.path === "entity/state/start_event")
+  ) {
+    const resolved = resolveAssetPath(settings, doc.uri, `gfx/particles/${hit.value.text}.particle2`);
+    if (resolved) return { uri: URI.file(resolved.fsPath).toString() };
+  }
+  if (ctx.parents.length === 1 && hit.key.text === "name" && previewable(owner))
+    return { uri: doc.uri, name: hit.value.text };
+  const animation = ctx.parents[1];
+  if (
+    owner?.key.text === "pdxmesh" &&
+    (animation?.key.text === "animation" || animation?.key.text === "additive_animation") &&
+    (hit.key.text === "id" || hit.key.text === "type")
+  ) {
+    const name = scalar(owner, "name")?.text;
+    const id = scalar(animation, "id")?.text;
+    if (name && id) return { uri: doc.uri, name, animation: id };
+  }
+  if (hit.key.text === "id" && animation && assetField(entry, ctx.path, "type")?.files?.includes(".anim")) {
+    const file = scalar(animation, "type")?.text;
+    const resolved = file && resolveAssetPath(settings, doc.uri, file);
+    if (resolved) return { uri: URI.file(resolved.fsPath).toString() };
+  }
+  if (rule?.files?.some((ext) => ext === ".mesh" || ext === ".anim")) {
+    const resolved = resolveAssetPath(settings, doc.uri, hit.value.text);
+    if (resolved && /\.(mesh|anim)$/i.test(resolved.fsPath))
+      return { uri: URI.file(resolved.fsPath).toString() };
+  }
+  if (!rule?.target || !found.length) return;
+  if (!rule.target.owner && (rule.target.block === "pdxmesh" || rule.target.block === "entity"))
+    return { uri: found[0].uri, name: hit.value.text };
+  if (
+    previewable(owner) &&
+    rule.target.owner === "pdxmesh" &&
+    (rule.target.block === "animation" || rule.target.block === "additive_animation")
+  ) {
+    const name = scalar(owner, "name")?.text;
+    if (name) return { uri: doc.uri, name, animation: hit.value.text };
+  }
 }

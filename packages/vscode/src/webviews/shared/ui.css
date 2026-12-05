@@ -10,7 +10,7 @@
  * colors), so the one filled button on a page matches the editor's own.
  *
  * Classes mirror shadcn names (`px-btn` + data-variant/data-size, `px-input`,
- * `px-select`, `px-toggle`, `px-badge`, `px-tabs`, `px-popover`, ...) so a
+ * `px-dropdown`, `px-toggle`, `px-badge`, `px-tabs`, `px-popover`, ...) so a
  * reader who knows shadcn knows this file. No framework, no Tailwind.
  */
 
@@ -312,7 +312,6 @@ body.vscode-light .px-btn[data-variant="outline"]:hover {
 /* --------------------------------------------------------------- inputs --- */
 
 .px-input,
-.px-select,
 .px-textarea {
   height: var(--px-h);
   width: 100%;
@@ -329,7 +328,6 @@ body.vscode-light .px-btn[data-variant="outline"]:hover {
     background-color var(--px-ease);
 }
 body.vscode-light .px-input,
-body.vscode-light .px-select,
 body.vscode-light .px-textarea {
   background: transparent;
 }
@@ -337,23 +335,19 @@ body.vscode-light .px-textarea {
   color: var(--px-muted-fg);
 }
 .px-input:focus-visible,
-.px-select:focus-visible,
 .px-textarea:focus-visible {
   border-color: var(--px-ring);
   box-shadow: 0 0 0 3px var(--px-ring-soft);
 }
-.px-input:disabled,
-.px-select:disabled {
+.px-input:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
-.px-input[aria-invalid="true"],
-.px-select[aria-invalid="true"] {
+.px-input[aria-invalid="true"] {
   border-color: var(--px-destructive);
   box-shadow: 0 0 0 3px color-mix(in oklch, var(--px-destructive) 20%, transparent);
 }
-.px-input[data-size="sm"],
-.px-select[data-size="sm"] {
+.px-input[data-size="sm"] {
   height: var(--px-h-sm);
   padding: 0 8px;
   font-size: var(--px-text-sm);
@@ -385,19 +379,6 @@ span.px-scrub[data-scrubbing] {
 }
 .px-input[type="number"]::-webkit-inner-spin-button {
   -webkit-appearance: none;
-}
-.px-select {
-  appearance: none;
-  min-width: 64px;
-  padding-right: 26px;
-  cursor: pointer;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>");
-  background-repeat: no-repeat;
-  background-position: right 8px center;
-  background-size: 14px;
-}
-.px-select:hover {
-  background-color: color-mix(in oklch, var(--px-input) 50%, transparent);
 }
 .px-textarea {
   height: auto;
@@ -1016,7 +997,8 @@ body:not(.vscode-light) .px-tab[aria-selected="true"] {
   text-align: left;
 }
 .px-dropdown > svg.px-icon {
-  color: var(--px-muted-fg);
+  flex-shrink: 0;
+  color: var(--px-fg);
 }
 .px-dropdown[data-placeholder] > .px-truncate {
   color: var(--px-muted-fg);
@@ -1235,7 +1217,7 @@ body:not(.vscode-light) .px-tab[aria-selected="true"] {
 [data-tip] {
   position: relative;
 }
-[data-tip]::after {
+html:not([data-px-tips]) [data-tip]::after {
   content: attr(data-tip);
   position: absolute;
   left: 50%;
@@ -1255,44 +1237,40 @@ body:not(.vscode-light) .px-tab[aria-selected="true"] {
   transition: opacity var(--px-ease);
   transition-delay: 0s;
 }
-[data-tip]:hover::after,
-[data-tip]:focus-visible::after {
+html:not([data-px-tips]) [data-tip]:hover::after,
+html:not([data-px-tips]) [data-tip]:focus-visible::after {
   opacity: 1;
   transition-delay: 400ms;
 }
-/* The runtime stamps the root element and takes the fallback out. Only the
-   opacity is reverted, never `content`: an element that carries a data-tip AND
-   an ::after of its own keeps whichever one it had. */
-html[data-px-tips] [data-tip]:hover::after,
-html[data-px-tips] [data-tip]:focus-visible::after {
-  opacity: 0;
-}
+/* Do not generate fallback boxes when the runtime owns tips. Invisible
+   pseudo-elements still enlarge scrollable panels. Controls with their own
+   ::after keep it because the fallback selectors do not apply at all. */
 /* No tooltip while the element is being pressed or holds an open popover:
    a tip floating over the menu you just opened reads as a glitch. */
-[data-tip]:active::after,
-[data-tip][aria-expanded="true"]::after {
+html:not([data-px-tips]) [data-tip]:active::after,
+html:not([data-px-tips]) [data-tip][aria-expanded="true"]::after {
   opacity: 0;
   transition: none;
 }
-[data-tip][data-tip-wrap]::after {
+html:not([data-px-tips]) [data-tip][data-tip-wrap]::after {
   white-space: normal;
   width: max-content;
   max-width: 260px;
   text-align: left;
 }
-[data-tip][data-tip-side="left"]::after {
+html:not([data-px-tips]) [data-tip][data-tip-side="left"]::after {
   left: auto;
   right: calc(100% + 6px);
   top: 50%;
   transform: translateY(-50%);
 }
 /* Above the element, for controls on a view's bottom edge. */
-[data-tip][data-tip-side="top"]::after {
+html:not([data-px-tips]) [data-tip][data-tip-side="top"]::after {
   top: auto;
   bottom: calc(100% + 6px);
 }
 /* Right-aligned above, for the bottom-RIGHT corner (a centered tip would leave the window). */
-[data-tip][data-tip-side="top"][data-tip-align="right"]::after {
+html:not([data-px-tips]) [data-tip][data-tip-side="top"][data-tip-align="right"]::after {
   left: auto;
   right: 0;
   transform: none;

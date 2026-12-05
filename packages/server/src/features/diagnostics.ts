@@ -121,6 +121,7 @@ export function computeScriptDiagnostics(
  * vanilla/DLC content can never false-positive (rework plan Phase 2).
  */
 export function computeReferenceDiagnostics(references: Reference[], data: ServerData): Diagnostic[] {
+  if (data.index.coverageLimited) return [];
   const out: Diagnostic[] = [];
   for (const ref of references) {
     if (!ref.kinds.includes("event")) continue;
@@ -151,6 +152,7 @@ export function computeRequiredLocDiagnostics(
   data: ServerData
 ): Diagnostic[] {
   const patterns = entry.requiredLoc ?? [];
+  if (data.index.coverageLimited) return [];
   if (patterns.length === 0) return [];
   const out: Diagnostic[] = [];
   for (const def of defs) {

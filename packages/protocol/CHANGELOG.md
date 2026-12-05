@@ -6,6 +6,19 @@ the shared helpers change. Before the split it moved inside the extension's
 version (up to 0.3.2); that history is in the extension changelog
 (`packages/vscode/CHANGELOG.md`).
 
+## 0.2.10
+
+Ships with the Toolkit 0.6.2 prerelease.
+
+- Add optional `kind` to `MeshPreviewParams` so clients can disambiguate same-name `pdxmesh` and `entity` definitions inside one `.asset` file.
+
+## 0.2.9
+
+Ships with the Toolkit 0.6.1 prerelease.
+
+- Add optional background `indexGroups` and root-relative `indexExclude` settings, shared indexing-policy helpers, and `paradox/status` coverage fields. Limited coverage preserves open-document support and reports partial workspace searches; workspace rename and missing-reference checks require full coverage. Add personal external-media tool paths.
+- Add `paradox/meshPreview` and `paradox/meshUsages` with typed geometry, skeletal clips, model selection, resource origins, source locations and preview warnings. Add the `particlePreview` subpath with bounded deterministic graph sampling, and advertise the optional `px.openMeshPreview` client command for asset hover links.
+
 ## 0.2.8
 
 First published with the 0.5.5 preview and included in Toolkit 0.6.0. This section includes the unpublished 0.2.7 draft; the protocol keeps its independent version.

@@ -29,7 +29,7 @@ export const DEFAULT_PXIGNORE = `# Files and folders the Paradox Modding Toolkit
 # descriptor.mod / .metadata/ are always uploaded.
 
 # version control
-.git/
+.git
 .gitignore
 .gitattributes
 .github/

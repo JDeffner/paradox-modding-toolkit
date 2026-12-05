@@ -121,6 +121,16 @@ export function actionGroups(meta: GameMeta, gameProblems: number, experimental 
           icon: "layoutTemplate",
           tip: "Choose a .gui file to render and edit its windows.",
         },
+        ...(meta.meshPreview
+          ? ([
+              {
+                label: "3D Preview",
+                command: "px.openMeshPreview",
+                icon: "layers",
+                tip: "Meshes, animations and particle effects.",
+              },
+            ] satisfies ActionItem[])
+          : []),
       ],
     },
     {

@@ -205,7 +205,13 @@ concrete:
 - **`locLanguage`** selects the localization language for inlay previews and
   coverage.
 
-Set `indexAssets: false` to skip graphics `.asset` definition and reference indexing in all roots. It defaults to `true` for profiles that support `.asset` files. Send the changed settings through `paradox/configChanged` to rebuild the index without a restart. This does not disable open-file syntax features or on-demand texture previews.
+Set `indexGroups` to a partial object with `script`, `localization`, `gui` and `assets` booleans to control background parsing; omitted groups stay enabled. `indexAssets: false` also disables the assets group. `indexExclude` contains content-root-relative globs, applied to every mod, dependency and game root and to lazy reference searches. Send policy changes through `paradox/configChanged` to rebuild the index. Cache identity includes the policy. Open documents still parse and contribute supported definitions and references; closing an excluded file removes its temporary coverage.
+
+Any exclusion or disabled group limits workspace coverage. Show `paradox/status.indexCoverage` and `indexCoverageMessage` with index counts. References and workspace symbols cover only indexed and open files; missing-reference diagnostics and workspace rename are unavailable. Re-enable all groups and remove exclusions to restore them. Tiger uses its own validation inputs.
+
+The Node LSP accepts `paradox-resource` for resource configuration and `paradox-shader` for mixed shader/HLSL files. CK3's verified formats and behavior are listed in [the protocol guide](PROTOCOL.md#transport-and-lifecycle). Other profiles return no resource intelligence until verified. Shader text receives lexical navigation, outline and folding, without Jomini diagnostics or formatting. `.modifierpack` retains script mode and trigger support; graphics `.asset` remains separate from music resource files. New formats resolve files on demand without an install-wide index.
+
+Map tables, particle editing, media previews and Resource Inspection are VS Code host workflows, with no new LSP or browser language-service methods. CK3 map and particle tools depend on verified `GameMeta.fileTools` capabilities; generic font/audio/video inspection is independent of game selection. The browser service keeps its existing language-service API. [Webview documentation](webviews.md#file-tools) describes editor behavior and limits.
 
 Set `texturePreviewBackground` to `checkerboard` (the default), `dark`, `light`, or a six-digit hex color to choose the background behind texture hover images. Invalid values use checkerboard. The background is part of the generated thumbnail, so it works with ordinary Markdown image rendering. A settings update changes subsequent hovers without an index rebuild. VS Code uses the same workspace choice for its DDS editors; source files and exported PNGs retain their transparency.
 
@@ -250,7 +256,7 @@ interface MachineSettings {
 }
 ```
 
-`MachinePathValues` contains flat keys `gamePath`, `logsPath`, `tigerPath`, `modPath`, `modProjectsDir`, `parentMods`, `excludedMods`, `coaLibraryDir`, `workshop.dir`, `workshop.changelog` and `dev.webviewSource`. `parentMods` and `excludedMods` are string arrays; the other values are strings. These fields hold personal paths and lists, including external or parent-relative changelogs that cannot be shared safely. A `px.machinePaths` object in Workspace or folder settings is not a canonical registry.
+`MachinePathValues` contains flat keys `gamePath`, `logsPath`, `tigerPath`, `modPath`, `modProjectsDir`, `parentMods`, `excludedMods`, `coaLibraryDir`, `workshop.dir`, `workshop.changelog`, `dev.webviewSource`, `media.vgmstreamPath` and `media.binkPlayerPath`. `parentMods` and `excludedMods` are string arrays; the other values are strings. These fields hold personal paths and lists, including external or parent-relative changelogs that cannot be shared safely. A `px.machinePaths` object in Workspace or folder settings is not a canonical registry.
 
 The registry separates game defaults from workspace and folder bindings. A workspace identity is the saved workspace URI, or the single folder URI in a single-folder window. A folder identity is the containing workspace folder's URI. URI keys are normalized local identities, not portable project IDs. Moving a project does not carry its private binding to the new URI. Canonical values take priority over legacy values at the same scope; folder bindings precede workspace bindings, then game defaults and legacy User settings. Unknown fields survive edits. Invalid known fields or unsupported registry versions are reported and block writes.
 
@@ -866,3 +872,13 @@ archives with the full texts.
 ### Exporting generated snippets
 
 Call `paradox/snippetCatalogue` with `{}` for the full active-game catalogue, without requiring an open document or applying the cursor picker's cap. The response includes engine templates, definition and child-block skeletons, and effective indexed scripted calls. Every available variant includes snippet syntax, plain insertion text and completion-preview Markdown. An `indexing: true` response has no entries; request again after indexing finishes. VS Code uses this request for `px.exportSnippets`, which saves a self-contained, searchable HTML file with copy and print controls. See the Protocol Reference for the response fields.
+
+### 3D inspection
+
+`paradox/meshPreview` supplies read-only geometry and material/resource metadata to embedders. The renderer is a client responsibility; plain LSP clients receive the same typed data or an explicit error, with no VS Code-only links. `paradox/meshUsages` returns navigable file locations and states the bounds of its search. Both types are exported by `@px-lsp/protocol/meshPreview`; see `PROTOCOL.md` for coordinate conventions, limits and request parameters.
+
+The current profile enables CK3 previews. Victoria 3 and EU5 return an unsupported result until their workflows are verified. Asset indexing enables cross-file named definitions, animation owners and wider usage lookup; raw mesh decoding does not require it. Synchronize `.asset` and `.particle2` text documents for unsaved previews. Watch scene dependencies and request a fresh scene after changes. A vanilla comparison must use `vanilla: true`, so geometry, clips and textures come from the vanilla baseline.
+
+Ordinary animation clips are decoded on selection and include parent-local skeletal tracks and skin weights. Direct `.anim` requests can ask the client to choose an owning model. `.particle2` requests return a normalized effect graph, evaluated with the browser-safe `sampleParticlePreview` export from `@px-lsp/protocol/particlePreview`. Its runtime warnings are part of the result, including disabled emitters. See the protocol reference for sampling, coordinate and resource bounds.
+
+Display warnings with the affected part or effect. Game shaders, additive animation layers, state transitions, assembled entities and unsupported particle nodes are not reproduced. The VS Code client adds playback, texture decoding, inspection controls and linked comparison cameras; those controls are not supplied by the server or browser language-service bundle. Advertise `px.openMeshPreview` in `clientCommands` only when the client implements its `{ uri, name?, animation? }` command target; otherwise asset hovers retain ordinary navigation.

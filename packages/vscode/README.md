@@ -27,6 +27,8 @@ This is a beta. Check generated content in the game before publishing it. After 
 
 Toolkit 0.6.0 adds CK3 1.21 Florin support for Silk & Silver. Completion, hover help and navigation cover trade goods, districts, roads and prosperity. See the [changelog](CHANGELOG.md).
 
+The 0.6.2 prerelease builds on 0.6.1 with CK3 3D preview, map and particle editors, font and media viewers, resource navigation, background indexing controls, localization declaration rename and reliability/bundle-size hardening. The new tools have had limited hands-on testing. Try them on a copy of a mod. [Prerelease notes](https://github.com/JDeffner/paradox-modding-toolkit/releases/tag/v0.6.2).
+
 ## At the cursor
 
 - **Toolkit Settings:** open Project > Settings > All settings for one searchable catalogue. Each setting shows its save destination and active source, with destination controls on the row. Question-mark help appears on hover or keyboard focus. Drafts survive context changes, and stale saves leave newer values intact.
@@ -137,6 +139,7 @@ The extension stands on work by others. The key sources and inspirations:
 - [tiger](https://github.com/amtep/tiger) by amtep, the validator behind the
   ck3-tiger and vic3-tiger diagnostics integration.
 - [pngjs](https://github.com/pngjs/pngjs) (MIT), bundled for PNG decoding that preserves packed mask channels, including RGB under zero alpha.
+- [vgmstream's FSB5 reader](https://github.com/vgmstream/vgmstream/blob/master/src/meta/fsb5.c), [FFmpeg's Bink demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/bink.c), [Microsoft's OpenType specification](https://learn.microsoft.com/en-us/typography/opentype/spec/otff) and [W3C CSS Font Loading](https://www.w3.org/TR/css-font-loading-3/) supply media format and browser-loading references. External decoder/player executables are not bundled; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 - [yauzl](https://github.com/thejoshwolfe/yauzl) and [pend](https://github.com/andrewrk/node-pend) (MIT), bundled for reading legacy mod ZIP archives without loading the archive into memory.
 - [cwtools](https://github.com/cwtools/cwtools) and cwtools-vscode, for the
   landscape and design inspiration.

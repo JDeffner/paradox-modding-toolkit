@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.6.2 (prerelease)
+
+Hardening, correctness and maintainability follow-up on the 0.6.1 file tools prerelease.
+
+- Fix Particle Node Editor pin renames for PascalCase `InputPins`/`OutputPins` graphs so downstream `LinkedPin` and `PinId` references stay synchronized, and reject self-loops and multi-node cycles before applying edits. Enforce workspace trust and ignore missing configured roots in Particle Editor read-only checks.
+- Fix sparse `.anim` decoding stalls by pre-filtering active bone tracks per channel outside the frame loop. Disambiguate same-name `pdxmesh` and `entity` definitions with `kind` in 3D Preview, bound disk reads before allocating `.asset`/`.particle2` text, and align `paradox/meshUsages` coverage warnings with `indexGroups.assets` and `indexExclude`.
+- Allow localization declarations (`paradox-loc`) to initiate safe rename, and clear transient definitions when closing a non-active-language localization file. Evaluate local CommonJS migration artifacts directly from their trust-hashed captured bytes.
+- Invalidate Map Tools edits if `default.map` is created or changed to select different tables, evict corrupted cached WAV samples in Media Preview, and keep `px.indexing.exclude` scoped to workspace settings without copying User exclusions.
+- Make the script parser pure (removing its game-registry dependency), shrinking lazy `particles.js` and `resources.js` host bundles by over 2 MB each. Move 3D Preview (`mesh.js`) into lazy `dist/tools/`, unify content-root precedence and shared strict-CSP webview HTML shells, extract modular server handler and command registrars, and enforce the plain-Node `server`/`protocol` boundary in ESLint and release CI.
+
+## 0.6.1 (prerelease)
+
+Preview of the new file tools and indexing controls. Built on Toolkit 0.6.0. Focused CK3 checks cover the workflows below. Hands-on testing on a range of mods is still limited.
+
+- Add background parsing group switches, folder/file exclusions and limited-coverage status. Open excluded files retain text intelligence; partial workspace indexes disable missing-reference checks and workspace rename. Load optional file-tool host bundles on first use, with opt-in host preload.
+- Add CK3 Map Tools with province/river/source-heightmap inspection and definition/adjacency table edits, plus a Particle Node Editor for `.particle2`/`.compound` graphs and companion layouts. Preserve current text and native undo, reject stale edits, and keep reference files read-only. Packed heightmaps are not reconstructed.
+- Add font specimens, browser-supported media playback, bank sample inspection with optional external vgmstream decoding, and Bink 2 metadata with external-player opening. Add CK3 resource and shader text modes and Resource Inspection with texture, font, audio and animation links. Shader rendering, FMOD event playback and assembled modifier layers remain unavailable; external decoder/player binaries are not bundled.
+- Use themed dropdown menus with visible chevrons in 3D Preview, patch review and dynasty quotation settings. Rework the 3D inspector around parts, materials and texture inspection; add middle-button pan, a clearer Fit to view icon and front-facing particle defaults. Open / edit offers the relevant source, model, animation and texture files with import guidance, path copying, file reveal and system-default-app opening. Prevent hidden tooltip fallbacks from expanding scrollable panels.
+- Exclude `.git` worktree link files as well as repository folders from default Workshop uploads. Existing `.pxignore` files keep their rules; change `.git/` to `.git` to exclude both.
+- Add 3D Preview for CK3 meshes, ordinary skeletal animations and supported `.particle2` effects. Play, pause and seek clips, including imported animation sets; inspect materials, LODs, UVs, bones, resource origins and source links. Compare with vanilla, refresh after exports or unsaved source edits, and save PNGs. Open previews from Project, asset hovers, definition rows and file menus. Shared controls and a collapsible inspector keep help and detailed limits out of the viewport. Additive layers, full entity assembly and unsupported particle nodes remain explicit limitations.
+
 ## 0.6.0
 
 This release includes changes since 0.5.0. Most were first available in the 0.5.5 preview. Compatch remains experimental and off by default.
